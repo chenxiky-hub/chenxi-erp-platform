@@ -4,9 +4,9 @@
 ![Java](https://img.shields.io/badge/Java-17-orange.svg)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2-green.svg)
 
-> 一个从零起步的独立项目：把电商全链路按领域拆开，做成**可组合、可渐进启用、AI 原生**的 ERP 底座，服务多平台、多店铺、人少活多的中小跨境出海团队。
+> 把电商全链路按领域拆开，做成**可组合、可渐进启用、AI 原生**的 ERP 底座，服务多平台、多店铺、人少活多的中小跨境出海团队。
 >
-> 工程代号 `erp-platform` · 包前缀 `cn.chenxiky` · 表名前缀 `sc_cxky_`。
+> 工程代号 `erp-platform`。
 
 ## 为什么做这件事
 
@@ -77,20 +77,16 @@ erp-platform (parent pom)
 | outbox + 幂等 | `OutboxRepository` + `AggregateRoot.pullEvents()` |
 | PDP / PEP 分离 | `JwtTokenService`（自包含 token）+ `JwtAuthenticationFilter`（本地验签） |
 
-> 完整目标态设计见《服务拆分与领域设计方案》，本工程是其第一步实现，但作为独立产品持续演进，不与设计文档绑定。
-
 ## 快速开始
 
 ### 环境
 
-- JDK 17（Temurin 17.0.21.1，`D:/work-tools/jdk-17.0.21.1+2` 便携版，不动系统 JAVA_HOME）
-- Maven 3.8.4（父 POM 显式声明 compiler 3.11.0 / surefire 3.2.5，因未继承 spring-boot-starter-parent）
+- JDK 17+
+- Maven 3.8+
 
 ```bash
-export JAVA_HOME="/d/work-tools/jdk-17.0.21.1+2"
-export PATH="$JAVA_HOME/bin:$PATH"
-
-cd D:/work-document/person-JL/erp-platform
+git clone https://github.com/chenxiky-hub/chenxi-erp-platform.git
+cd chenxi-erp-platform
 mvn clean install          # 首次构建
 mvn -pl iam-service spring-boot:run
 ```
@@ -122,14 +118,6 @@ mvn test
 
 验证领域不变量：未审批无交易权限、离职幂等发事件、绑定不重复、过期授权失效、审计只读（IdentityTest 5 个用例）。
 
-### 构建验证结果（2026-12-09 实测）
-
-- `mvn clean package -DskipTests` → BUILD SUCCESS，iam-service / gateway 均产出可执行 fat jar（含 BOOT-INF）。
-- `mvn test` → Tests run: 5, Failures: 0, Errors: 0。
-- 启动 `java -jar iam-service-0.0.1-SNAPSHOT.jar --server.port=18080` → `Started IamApplication in ~8.7s`，H2 种子数据落库正常。
-
-> 构建过程修复的工程问题：compiler 插件默认 3.1 不支持 record → 显式 3.11.0；surefire 默认 2.12.4 不跑 JUnit5 → 显式 3.2.5；Spring Boot 未继承 starter-parent 时 repackage goal 不会自动绑定 → 子模块显式声明 execution；JPA 枚举默认映射 TINYINT 与 data.sql 字符串值冲突 → 加 `@Enumerated(EnumType.STRING)`；Outbox 派生查询方法参数不匹配 → 改 `@Query`。
-
 ## 开源协议
 
 本项目采用 [Apache License 2.0](LICENSE)：可自由用于商业用途、可修改、可闭源分发，只需保留版权与协议声明，并附带明确的专利授权。详见仓库根目录 `LICENSE`。
@@ -144,9 +132,9 @@ mvn test
 | 四 · 交易与库存全链路 | 商品 / 交易 / 库存 / 计划 / 财务域，读写分离、中台读网关、MCP Tool Provider | 规划中 |
 | 五 · 平台化 | 多租户、开放平台、可组合装配、计费与成本计量 | 规划中 |
 
-**当前阶段的真实边界**（不要当成已交付）：
+**当前阶段的能力边界**：
 
-- 登录是本地签发 JWT，尚未接钉钉 / 飞书 OIDC 授权码 + PKCE（配置位在 `application.yml` 注释里留出）。
-- 网关是骨架占位，尚未接入 Spring Cloud Gateway + Nacos + Sentinel。
-- 钉钉审批回调、离职定时对账尚未实现，只落地了接收后的领域逻辑（事件 → outbox）。
-- 基础设施用 H2 + 本地 JWT 自包含，尚未接生产中间件；这是可运行的早期版本，不是生产系统。
+- 登录为本地 JWT 签发，钉钉 / 飞书 OIDC 授权码 + PKCE 已在规划中（配置位预留于 `application.yml`）。
+- 网关当前为骨架占位，后续接入 Spring Cloud Gateway + Nacos + Sentinel。
+- 钉钉审批回调、离职定时对账规划中，当前已落地接收后的领域逻辑（事件 → outbox）。
+- 当前版本使用 H2 + 本地 JWT 自包含运行，尚未接入生产中间件，适合本地评估与二次开发。
