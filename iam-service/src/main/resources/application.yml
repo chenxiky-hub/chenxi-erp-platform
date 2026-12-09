@@ -1,0 +1,34 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: iam-service
+  datasource:
+    url: jdbc:h2:mem:iamdb;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    defer-datasource-initialization: true
+    open-in-view: false
+    show-sql: false
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+  sql:
+    init:
+      mode: always
+
+jwt:
+  # 演示用固定密钥（BASE64，>=256bit）。生产必须走配置中心注入，禁止硬编码。
+  secret: Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=
+  expire-seconds: 3600
+  issuer: iam-service
+
+# 生产接 OIDC 时在此加两个 ClientRegistration（钉钉 / 飞书），
+# 登录入口 /oauth2/authorization/{registrationId}，回调 /login/oauth2/code/{registrationId}。
+# 飞书是标准授权码流程；钉钉免登是自有协议，需单独写 AuthenticationProvider。
