@@ -1,5 +1,9 @@
 # 晨溪 ERP（erp-platform）· 面向中小跨境电商的可组合 ERP
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+![Java](https://img.shields.io/badge/Java-17-orange.svg)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2-green.svg)
+
 > 一个从零起步的独立项目：把电商全链路按领域拆开，做成**可组合、可渐进启用、AI 原生**的 ERP 底座，服务多平台、多店铺、人少活多的中小跨境出海团队。
 >
 > 工程代号 `erp-platform` · 包前缀 `cn.chenxiky` · 表名前缀 `sc_cxky_` · 无任何桑椹 / suncent 遗留命名。
@@ -125,6 +129,10 @@ mvn test
 - 启动 `java -jar iam-service-0.0.1-SNAPSHOT.jar --server.port=18080` → `Started IamApplication in ~8.7s`，H2 种子数据落库正常。
 
 > 构建过程修复的工程问题：compiler 插件默认 3.1 不支持 record → 显式 3.11.0；surefire 默认 2.12.4 不跑 JUnit5 → 显式 3.2.5；Spring Boot 未继承 starter-parent 时 repackage goal 不会自动绑定 → 子模块显式声明 execution；JPA 枚举默认映射 TINYINT 与 data.sql 字符串值冲突 → 加 `@Enumerated(EnumType.STRING)`；Outbox 派生查询方法参数不匹配 → 改 `@Query`。
+
+## 开源协议
+
+本项目采用 [Apache License 2.0](LICENSE)：可自由用于商业用途、可修改、可闭源分发，只需保留版权与协议声明，并附带明确的专利授权。详见仓库根目录 `LICENSE`。
 
 ## 演进路线（Roadmap）
 
