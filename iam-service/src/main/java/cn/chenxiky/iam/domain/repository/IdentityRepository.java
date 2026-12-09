@@ -2,6 +2,7 @@ package cn.chenxiky.iam.domain.repository;
 
 import cn.chenxiky.iam.domain.model.Identity;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -16,4 +17,7 @@ public interface IdentityRepository {
 
     /** 按外部身份查：登录时拿 union_id 查本地 binding，不实时打 IdP。 */
     Optional<Identity> findByIdpExternalId(String idpType, String externalId);
+
+    /** 只读查询：控制台列表用，不承载业务规则。 */
+    List<Identity> findAll();
 }

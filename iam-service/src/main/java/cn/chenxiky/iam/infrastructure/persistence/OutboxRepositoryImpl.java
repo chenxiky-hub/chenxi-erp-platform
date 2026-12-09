@@ -30,6 +30,13 @@ public class OutboxRepositoryImpl implements OutboxRepository {
     }
 
     @Override
+    public Iterable<OutboxRecord> findAll() {
+        return jpa.findAll().stream()
+                .map(e -> new OutboxRecord(e.getEventId(), e.getAggregateId(), e.getPayload(), e.getOccurredAt()))
+                .toList();
+    }
+
+    @Override
     public void markPublished(String eventId, Instant now) {
         jpa.findById(eventId).ifPresent(e -> e.markPublished(now));
     }

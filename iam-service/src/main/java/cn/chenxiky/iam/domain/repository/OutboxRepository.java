@@ -14,6 +14,9 @@ public interface OutboxRepository {
     /** 列出未投递事件，投递器重试用。 */
     Iterable<OutboxRecord> listPending(Instant now, int limit);
 
+    /** 只读查询：控制台事件列表，含已投递事件。 */
+    Iterable<OutboxRecord> findAll();
+
     void markPublished(String eventId, Instant now);
 
     record OutboxRecord(String eventId, String aggregateId, String payload, Instant occurredAt) {

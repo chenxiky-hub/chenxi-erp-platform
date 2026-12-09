@@ -4,7 +4,9 @@ import cn.chenxiky.iam.domain.model.*;
 import cn.chenxiky.iam.domain.repository.IdentityRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * 领域仓储实现：JPA 实体 ↔ 聚合根 的转换在这里完成。
@@ -48,6 +50,13 @@ public class IdentityRepositoryImpl implements IdentityRepository {
         return bindingJpa.findByIdpTypeAndExternalId(idpType, externalId)
                 .flatMap(b -> identityJpa.findByIdentityId(b.getIdentityId()))
                 .map(this::toAggregate);
+    }
+
+    @Override
+    public List<Identity> findAll() {
+        return identityJpa.findAll().stream()
+                .map(this::toAggregate)
+                .collect(Collectors.toList());
     }
 
     private Identity toAggregate(IdentityEntity e) {

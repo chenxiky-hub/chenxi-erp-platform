@@ -7,6 +7,8 @@
 > 把电商全链路按领域拆开，做成**可组合、可渐进启用、AI 原生**的 ERP 底座，服务多平台、多店铺、人少活多的中小跨境出海团队。
 >
 > 工程代号 `erp-platform`。
+>
+> **配套前端**：[chenxi-erp-platform-web](https://github.com/chenxiky-hub/chenxi-erp-platform-web)（Vue 3 + ant-design-vue 管理控制台），本地开发地址 `http://localhost:5174`。
 
 ## 为什么做这件事
 
@@ -91,24 +93,36 @@ mvn clean install          # 首次构建
 mvn -pl iam-service spring-boot:run
 ```
 
-### 验证接口（默认端口 8081）
+### 验证接口（默认端口 18080）
 
 ```bash
 # 1) 本地登录（种子数据：13800000000）→ 拿到 JWT
-curl -X POST http://localhost:8081/api/auth/login \
+curl -X POST http://localhost:18080/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"mobile":"13800000000"}'
 
 # 2) 供应商准入审批通过 → 建账号 + 最小权限
-curl -X POST http://localhost:8081/api/internal/identity/partners \
+curl -X POST http://localhost:18080/api/internal/identity/partners \
   -H 'Content-Type: application/json' \
   -d '{"name":"测试供应商","mobile":"13900000001","vendorId":"vendor-1","approvalId":"APPR-001"}'
 
 # 3) 离职禁用（id-demo-employee）→ 改 status + 写 outbox
-curl -X POST http://localhost:8081/api/internal/identity/id-demo-employee/disable
+curl -X POST http://localhost:18080/api/internal/identity/id-demo-employee/disable
 ```
 
-H2 控制台：`http://localhost:8081/h2-console`，JDBC URL `jdbc:h2:mem:iamdb`，用户 `sa`，密码空。可查 `sc_cxky_identity` / `sc_cxky_idp_binding` / `sc_cxky_access_grant` / `sc_cxky_outbox` 四张表。
+H2 控制台：`http://localhost:18080/h2-console`，JDBC URL `jdbc:h2:mem:iamdb`，用户 `sa`，密码空。可查 `sc_cxky_identity` / `sc_cxky_idp_binding` / `sc_cxky_access_grant` / `sc_cxky_outbox` 四张表。
+
+### 配套前端（可选）
+
+启动前端控制台后，可直接在界面上操作身份管理、供应商准入与领域事件，无需手敲 curl：
+
+```bash
+git clone https://github.com/chenxiky-hub/chenxi-erp-platform-web.git
+cd chenxi-erp-platform-web
+pnpm install && pnpm dev        # 打开 http://localhost:5174
+```
+
+前端 `vite.config.ts` 的 `/api` 代理已指向本服务的 `http://localhost:18080`，两边默认端口即开即连；演示账号 `13800000000`。前端仓库与细节见 [chenxi-erp-platform-web](https://github.com/chenxiky-hub/chenxi-erp-platform-web)。
 
 ### 测试
 
