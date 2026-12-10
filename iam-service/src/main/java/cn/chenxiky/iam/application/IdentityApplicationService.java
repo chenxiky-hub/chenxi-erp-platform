@@ -88,6 +88,69 @@ public class IdentityApplicationService {
         flushEvents(identity);
     }
 
+    /**
+     * ④ JIT 建账号（Just-In-Time Provisioning）：第三方登录首次进入、本地无身份时自动创建。
+     * 飞书/钉钉回调拿到的 union_id 是权威标识：先按 (provider, unionId) 查 binding，
+     * 命中则复用原身份（不产生重复账号）；未命中才建 Identity + binding + 最小只读权限。
+     *
+     * <p>员工默认 ACTIVE + 本部门只读起手；要交易权限走审批联动（grantByApproval），
+     * 符合"未审批不给他交易权限"的口径。
+     *
+     * @return 命中或新建的身份 id
+     */
+    @Transactional
+    public String provisionExternal(IdpProfile profile) {
+        var existing = identityRepository.findByIdpExternalId(
+                profile.provider().code(), profile.externalId());
+        if (existing.isPresent()) {
+            Identity hit = existing.get();
+            if (!hit.getStatus().canTransact()) {
+                throw new BizException(403, "账号不可登录，状态：" + hit.getStatus());
+            }
+            return hit.id();
+        }
+        Identity identity = new Identity(
+                "id-" + UUID.randomUUID(), IdType.EMPLOYEE, profile.name(), profile.mobile(),
+                profile.externalOrgId(), null, IdentityStatus.ACTIVE);
+        identity.addBinding(new IdpBinding(
+                "b-" + UUID.randomUUID(), identity.id(), profile.provider().code(),
+                profile.externalId(), profile.externalOrgId()));
+        // 起手只读，交易权限靠审批联动授予——最小权限原则
+        identity.grant(new AccessGrant(
+                "g-" + UUID.randomUUID(), identity.id(), AccessGrant.DataScope.DEPT,
+                "read", "masked", "business", null, "JIT-" + profile.provider().code()));
+        identity.activate("JIT-" + profile.provider().code());
+        identityRepository.save(identity);
+        flushEvents(identity);
+        return identity.id();
+    }
+
+    /**
+     * ⑤ 手机号验证码登录的 JIT：新手机号建 PARTNER/PROSPECT（自助区），
+     * 老手机号复用。PROSPECT 能登录但权限锁在自助区，要交易权限走供应商准入审批。
+     */
+    @Transactional
+    public String provisionByMobile(String mobile) {
+        var existing = identityRepository.findByIdpExternalId("local", mobile);
+        if (existing.isPresent()) {
+            Identity hit = existing.get();
+            if (!hit.getStatus().canTransact() && hit.getStatus() != IdentityStatus.PROSPECT) {
+                throw new BizException(403, "账号不可登录，状态：" + hit.getStatus());
+            }
+            return hit.id();
+        }
+        Identity identity = new Identity(
+                "id-" + UUID.randomUUID(), IdType.PARTNER, "手机用户-" + mobile, mobile,
+                null, null, IdentityStatus.PROSPECT);
+        identity.addBinding(new IdpBinding(
+                "b-" + UUID.randomUUID(), identity.id(), "local", mobile, null));
+        identity.grant(new AccessGrant(
+                "g-" + UUID.randomUUID(), identity.id(), AccessGrant.DataScope.TENANT,
+                "read", "masked", "self-service", null, "JIT-sms"));
+        identityRepository.save(identity);
+        return identity.id();
+    }
+
     /** 把聚合内累积的领域事件写入 outbox（事务提交后由投递器发出）。 */
     private void flushEvents(Identity identity) {
         for (DomainEvent event : identity.pullEvents()) {

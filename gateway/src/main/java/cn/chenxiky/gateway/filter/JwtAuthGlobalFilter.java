@@ -35,7 +35,7 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
 
     public JwtAuthGlobalFilter(@Value("${jwt.secret}") String secret,
                                @Value("${jwt.issuer:iam-service}") String issuer,
-                               @Value("${gateway.whitelist:/api/auth/login,/actuator/**,/api/internal/**}") List<String> whitelist) {
+                               @Value("${gateway.whitelist:/api/auth/**,/actuator/**,/api/internal/**}") List<String> whitelist) {
         this.key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
         this.issuer = issuer;
         this.whitelist = Set.copyOf(whitelist);

@@ -39,6 +39,22 @@ reconcile:
 hr:
   terminated-ids: ${HR_TERMINATED_IDS:}
 
-# 生产接 OIDC 时在此加两个 ClientRegistration（钉钉 / 飞书），
-# 登录入口 /oauth2/authorization/{registrationId}，回调 /login/oauth2/code/{registrationId}。
-# 飞书是标准授权码流程；钉钉免登是自有协议，需单独写 AuthenticationProvider。
+# 第三方 IdP 应用凭证：dev 用 mock 客户端无需配置；prod 通过环境变量注入。
+# 前端授权页 URL：飞书 open.feishu.cn/open-apis/authen/v1/authorize?app_id=..&redirect_uri=..
+#                 钉钉 login.dingtalk.com/oauth2/auth?client_id=..&redirect_uri=..&scope=openid
+idp:
+  feishu:
+    app-id: ${FEISHU_APP_ID:}
+    app-secret: ${FEISHU_APP_SECRET:}
+    redirect-uri: ${FEISHU_REDIRECT_URI:}
+  dingtalk:
+    app-key: ${DINGTALK_APP_KEY:}
+    app-secret: ${DINGTALK_APP_SECRET:}
+    redirect-uri: ${DINGTALK_REDIRECT_URI:}
+
+# 短信验证码：dev 用日志发送器（验证码可在响应中透出），prod 走网关。
+sms:
+  dev:
+    expose-code: ${SMS_DEV_EXPOSE_CODE:true}
+  gateway:
+    url: ${SMS_GATEWAY_URL:}

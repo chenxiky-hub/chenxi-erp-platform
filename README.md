@@ -41,22 +41,29 @@
 4. **读写非对称**：内部域读走中台读网关、写回 ERP 域并带 HITL；对外（MCP / 开放平台）同样按读写分层授权。
 5. **身份归一 + 单一组织主源**：一个自然人一条 Identity，钉钉 / 飞书 / 本地账号只是 binding；组织架构只认一个主源，其余系统读镜像。
 
-## 当前实现状态（第一阶段 · 身份主数据域 + 基础设施）
+## 当前实现状态（第一阶段 · 身份主数据域 + 认证入口 + 基础设施）
 
-已完成 IAM 域的 DDD 四层闭环与生产级基础设施，可运行验证：
+已完成 IAM 域的 DDD 四层闭环、生产级基础设施与四种登录方式，可运行验证：
 
 **领域**
 - `Identity` 聚合根 + 多 `idp_binding`（一人多登录方式）+ 五维 `AccessGrant`（数据范围×操作×字段×用途×时效）
-- 供应商准入、钉钉审批联动授权、离职禁用
+- `UserCredential` 账号密码凭证、`SmsCode` 验证码值对象（有效期/尝试次数/一次性消费）
+- 供应商准入、钉钉审批联动授权、离职禁用、JIT 建账号（第三方首次登录自动开户，最小权限起手）
 
-**基础设施**（本轮）
-- 持久化：**MyBatis-Plus 3.5 + MySQL 8**（dev 默认 H2 自包含），Flyway 管理 schema 迁移
-- 缓存：**Redis**（prod）/ 内存实现（dev）双实现——token 撤销名单支持离职即时失效
+**认证**（本轮）
+- **四种登录**：账号密码（BCrypt）/ 手机验证码（60s 重发保护 + 5 次尝试上限 + 一次性消费）/ 飞书 OAuth2 / 钉钉 OAuth2
+- 第三方 `IdpClient` 防腐层：`union_id` 归一，同一用户跨应用/跨渠道不重复建号；dev 用 mock 码免企业凭证跑通，prod 走真实授权码接口
+- 用户模块：列表 / 详情 / 新建 / 编辑 / 改密 / 停用启用；改密与停用即时撤销旧 token
+- 统一 JWT 签发，下游不感知登录方式差异
+
+**基础设施**
+- 持久化：**MyBatis-Plus 3.5 + MySQL 8**（dev 默认 H2 自包含），Flyway 管理 schema 迁移（V1 身份 / V2 凭证）
+- 缓存：**Redis**（prod）/ 内存实现（dev）双实现——token 撤销名单 + 短信验证码（原生 TTL）
 - 可靠性：**Outbox 投递器 + 离职定时对账**，落实"事件求时效、定时求可靠"
-- 网关：**Spring Cloud Gateway** 统一 JWT 验签 + 路由 + CORS + QPS 限流
+- 网关：**Spring Cloud Gateway** 统一 JWT 验签 + 路由 + CORS + QPS 限流，登录端点白名单
 - 多环境 profile：`SPRING_PROFILES_ACTIVE=dev|prod` 切换，敏感配置走环境变量
 
-其余域（商品 / 交易 / 履约 / 库存 / 采购 / 计划 / 财务 / 物流）按领域设计留有扩展位，尚未落地。登录注册 / 单点登录属后续领域功能，本轮先完成底座。
+其余业务域（商品 / 交易 / 履约 / 库存 / 采购 / 计划 / 财务 / 物流）按领域设计留有扩展位，尚未落地。
 
 ## 技术架构
 
@@ -65,10 +72,10 @@ erp-platform (parent pom)
 ├── erp-common          共享底座：DDD 基类(AggregateRoot/DomainEvent)、统一返回 R、统一异常
 ├── iam-service         身份主数据域（首个落地的域）
 │   └── cn.chenxiky.iam
-│       ├── domain         领域层：Identity 聚合根、IdpBinding、AccessGrant、领域事件、仓储接口
-│       ├── application    应用服务：准入/钉钉审批/离职 三个用例编排
-│       ├── infrastructure 基础设施：MyBatis-Plus 仓储、Redis/内存缓存、Outbox 投递器、离职对账、JWT/Security
-│       └── interfaces     用户接口层：AuthController、IdentityController
+│       ├── domain         领域层：Identity 聚合根、IdpBinding、AccessGrant、UserCredential、SmsCode、领域事件、仓储接口
+│       ├── application    应用服务：AuthApplicationService(四种登录)、UserApplicationService(用户CRUD)、准入/审批/离职/JIT 用例编排
+│       ├── infrastructure 基础设施：MyBatis-Plus 仓储、Redis/内存缓存(黑名单+验证码)、IdP 客户端(mock/http)、短信发送器、Outbox 投递器、离职对账、JWT/Security
+│       └── interfaces     用户接口层：AuthController、UserController、IdentityController
 └── gateway             统一网关：Spring Cloud Gateway + JWT 验签 + 路由 + CORS + 限流
 ```
 
@@ -122,22 +129,48 @@ mvn -pl gateway spring-boot:run
 
 ### 验证接口（默认端口 18080）
 
-```bash
-# 1) 本地登录（种子数据：13800000000）→ 拿到 JWT
-curl -X POST http://localhost:18080/api/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"mobile":"13800000000"}'
+**四种登录**（全部返回统一的 `{token, identityId, loginName, idType, status, expiresIn}`）：
 
-# 2) 供应商准入审批通过 → 建账号 + 最小权限
+```bash
+# ① 账号密码（种子账号 13800000000 / 123456）
+curl -X POST http://localhost:18080/api/auth/login/password \
+  -H 'Content-Type: application/json' -d '{"username":"13800000000","password":"123456"}'
+
+# ② 手机验证码：先下发（dev 响应里直接透出 devCode），再登录；新手机号自动注册
+curl -X POST http://localhost:18080/api/auth/sms/send \
+  -H 'Content-Type: application/json' -d '{"mobile":"13988887777"}'
+curl -X POST http://localhost:18080/api/auth/login/sms \
+  -H 'Content-Type: application/json' -d '{"mobile":"13988887777","code":"<devCode>"}'
+
+# ③ 飞书 / ④ 钉钉（dev 授权码即模拟 unionId，如 feishu-u-001 / dingtalk-u-001）
+curl -X POST http://localhost:18080/api/auth/login/feishu  -H 'Content-Type: application/json' -d '{"code":"feishu-u-001"}'
+curl -X POST http://localhost:18080/api/auth/login/dingtalk -H 'Content-Type: application/json' -d '{"code":"dingtalk-u-001"}'
+```
+
+**用户模块**（需带 Bearer token）：
+
+```bash
+TOKEN=<上面登录返回的 token>
+curl -H "Authorization: Bearer $TOKEN" http://localhost:18080/api/users
+curl -H "Authorization: Bearer $TOKEN" -X POST http://localhost:18080/api/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"张三","username":"zhangsan","password":"pass123456","mobile":"13611112222","idType":"EMPLOYEE"}'
+curl -H "Authorization: Bearer $TOKEN" -X POST http://localhost:18080/api/users/<identityId>/disable
+```
+
+**IAM 用例**：
+
+```bash
+# 供应商准入审批通过 → 建账号 + 最小权限
 curl -X POST http://localhost:18080/api/internal/identity/partners \
   -H 'Content-Type: application/json' \
   -d '{"name":"测试供应商","mobile":"13900000001","vendorId":"vendor-1","approvalId":"APPR-001"}'
 
-# 3) 离职禁用（id-demo-employee）→ 改 status + 写 outbox
+# 离职禁用（id-demo-employee）→ 改 status + 写 outbox + 旧 token 即时失效
 curl -X POST http://localhost:18080/api/internal/identity/id-demo-employee/disable
 ```
 
-H2 控制台：`http://localhost:18080/h2-console`，JDBC URL `jdbc:h2:mem:iamdb`，用户 `sa`，密码空。可查 `sc_cxky_identity` / `sc_cxky_idp_binding` / `sc_cxky_access_grant` / `sc_cxky_outbox` 四张表。
+H2 控制台：`http://localhost:18080/h2-console`，JDBC URL `jdbc:h2:mem:iamdb`，用户 `sa`，密码空。可查 `sc_cxky_identity` / `sc_cxky_idp_binding` / `sc_cxky_access_grant` / `sc_cxky_outbox` / `sc_cxky_user_credential` 五张表。
 
 ### 配套前端（可选）
 
@@ -157,7 +190,10 @@ pnpm install && pnpm dev        # 打开 http://localhost:5174
 mvn test
 ```
 
-验证领域不变量：未审批无交易权限、离职幂等发事件、绑定不重复、过期授权失效、审计只读（IdentityTest 5 个用例）。
+验证领域不变量与认证用例，共 16 个：
+- `IdentityTest`（5）：未审批无交易权限、离职幂等发事件、绑定不重复、过期授权失效、审计只读
+- `AuthModelTest`（7）：密码校验/改密/禁用、验证码一次性/过期/尝试上限、IdpProfile 校验
+- `AuthIntegrationTest`（4）：账号密码登录、验证码登录 + JIT、飞书/钉钉 JIT + union_id 归一、用户 CRUD 全生命周期
 
 ## 开源协议
 
@@ -167,15 +203,17 @@ mvn test
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 一 · 基础设施 + 身份主数据 | MyBatis-Plus/MySQL/Redis、Flyway、Outbox 投递器、离职定时对账、网关 JWT 验签 + 限流；IAM 域 DDD 骨架、多 binding、五维授权、准入 / 离职、本地 JWT | ✅ 已落地 |
-| 二 · 认证与治理入口 | 登录注册 / 用户模块、钉钉 / 飞书 OIDC + PKCE、审批回调（验签 + 幂等） | 规划中 |
+| 一 · 基础设施 + 身份主数据 | MyBatis-Plus/MySQL/Redis、Flyway、Outbox 投递器、离职定时对账、网关 JWT 验签 + 限流；IAM 域 DDD 骨架、多 binding、五维授权、准入 / 离职 | ✅ 已落地 |
+| 二 · 认证与治理入口 | 四种登录（账号密码 / 手机验证码 / 飞书 / 钉钉）、用户模块、JIT 建账号、token 撤销；审批回调（验签 + 幂等）、授权码 + PKCE 前端对接 | 🟡 主体已落地 |
 | 三 · 采购与供应链协同 | 采购域、供应商门户、履约与物流域首批能力，接入 Agent（采购跟单 / 异常跟踪） | 规划中 |
 | 四 · 交易与库存全链路 | 商品 / 交易 / 库存 / 计划 / 财务域，读写分离、中台读网关、MCP Tool Provider | 规划中 |
 | 五 · 平台化 | 多租户、开放平台、可组合装配、计费与成本计量 | 规划中 |
 
 **当前阶段的能力边界**：
 
-- 登录为本地手机号签发 JWT；登录注册 / 用户模块与钉钉 / 飞书 OIDC 授权码 + PKCE 属后续领域功能（配置位已预留）。
+- 四种登录已可用：dev 环境飞书/钉钉用 mock 授权码（形如 `feishu-u-001`）免企业凭证跑通；**生产接入真实 OAuth2 需在 `idp.feishu.*` / `idp.dingtalk.*` 配好企业应用凭证**，前端授权跳转与 PKCE 回调页面待对接。
+- 短信发送：dev 用日志发送器并在响应中透出验证码便于演示；prod 走 `sms.gateway.url` 配置的 HTTP 网关（需接真实短信厂商），验证码绝不透出。
+- 用户模块的权限校验（谁能建用户/改密/停用）尚未接入，当前仅保证登录态；生产需在前置 PEP 加角色校验。
 - 网关已落地 Spring Cloud Gateway 统一验签 + 路由 + CORS + 内存限流；分布式限流（Redis RateLimiter）与服务注册发现（Nacos）待后续接入。
 - 钉钉审批回调规划中，当前已落地接收后的领域逻辑（事件 → outbox）。
-- dev 默认 H2 + 内存黑名单自包含运行（clone 即可评估）；prod 切 MySQL + Redis，敏感配置走环境变量。
+- dev 默认 H2 + 内存黑名单/验证码自包含运行（clone 即可评估）；prod 切 MySQL + Redis，敏感配置走环境变量。

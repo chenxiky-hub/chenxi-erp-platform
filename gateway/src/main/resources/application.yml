@@ -22,7 +22,7 @@ jwt:
 gateway:
   # 白名单：登录、健康检查、内部演示接口（生产应收紧 /api/internal/**）
   whitelist:
-    - /api/auth/login
+    - /api/auth/**
     - /actuator/**
     - /api/internal/**
   cors:
