@@ -25,4 +25,18 @@ public interface IdpClient {
      * @throws IllegalArgumentException 授权码无效或第三方返回错误
      */
     IdpProfile exchange(String code);
+
+    /**
+     * 构造第三方授权页地址（真实 OAuth2 模式用）。
+     *
+     * <p>mock 模式返回 null，表示无需跳转、由前端直接传演示授权码。
+     * state 由应用层统一生成并做一次性校验，防腐层只负责拼 URL。
+     *
+     * @param redirectUri 回调地址（为空时用应用配置的 redirect-uri）
+     * @param state       一次性 CSRF 状态串
+     * @return 授权页 URL，或 null（mock 模式）
+     */
+    default String authorizeUrl(String redirectUri, String state) {
+        return null;
+    }
 }

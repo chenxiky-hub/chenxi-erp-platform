@@ -39,10 +39,13 @@ reconcile:
 hr:
   terminated-ids: ${HR_TERMINATED_IDS:}
 
-# 第三方 IdP 应用凭证：dev 用 mock 客户端无需配置；prod 通过环境变量注入。
-# 前端授权页 URL：飞书 open.feishu.cn/open-apis/authen/v1/authorize?app_id=..&redirect_uri=..
-#                 钉钉 login.dingtalk.com/oauth2/auth?client_id=..&redirect_uri=..&scope=openid
+# 第三方 IdP：idp.mode=mock|real 是全局开关（与 Spring profile 解耦）。
+# mock（默认）：无需企业凭证，本地即可跑通登录与通讯录同步全链路；
+# real：走真实 OAuth2 授权页 + 通讯录 API，需配齐下面凭证与「公网可达」的回调地址。
+# 前端授权页：飞书 open.feishu.cn/open-apis/authen/v1/authorize?app_id=..&redirect_uri=..&state=..
+#             钉钉 login.dingtalk.com/oauth2/auth?client_id=..&redirect_uri=..&scope=openid&state=..
 idp:
+  mode: ${IDP_MODE:mock}
   feishu:
     app-id: ${FEISHU_APP_ID:}
     app-secret: ${FEISHU_APP_SECRET:}
@@ -51,6 +54,13 @@ idp:
     app-key: ${DINGTALK_APP_KEY:}
     app-secret: ${DINGTALK_APP_SECRET:}
     redirect-uri: ${DINGTALK_REDIRECT_URI:}
+  # 通讯录同步：手动端点始终可用，定时任务默认关闭
+  sync:
+    enabled: ${IDP_SYNC_ENABLED:false}
+    fixed-delay-ms: ${IDP_SYNC_DELAY_MS:3600000}
+    feishu-department-id: ${FEISHU_SYNC_DEPT_ID:0}
+    dingtalk-dept-id: ${DINGTALK_SYNC_DEPT_ID:1}
+    max-users: ${IDP_SYNC_MAX_USERS:2000}
 
 # 短信验证码：dev 用日志发送器（验证码可在响应中透出），prod 走网关。
 sms:

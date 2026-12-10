@@ -23,3 +23,7 @@ spring:
 mybatis-plus:
   configuration:
     log-impl: org.apache.ibatis.logging.nologging.NologgingImpl
+
+# 生产默认启用真实 OAuth2；若只想跑演示可用 IDP_MODE=mock 覆盖
+idp:
+  mode: ${IDP_MODE:real}

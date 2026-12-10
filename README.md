@@ -52,9 +52,15 @@
 
 **认证**（本轮）
 - **四种登录**：账号密码（BCrypt）/ 手机验证码（60s 重发保护 + 5 次尝试上限 + 一次性消费）/ 飞书 OAuth2 / 钉钉 OAuth2
-- 第三方 `IdpClient` 防腐层：`union_id` 归一，同一用户跨应用/跨渠道不重复建号；dev 用 mock 码免企业凭证跑通，prod 走真实授权码接口
+- `idp.mode=mock|real` 全局开关，与 Spring profile 解耦：mock 免企业凭证跑通全链路；real 走真实授权页（`state` 防 CSRF + 一次性消费）与真实 token/user_info 接口
+- 第三方 `IdpClient` 防腐层：`union_id` 归一，同一用户跨应用/跨渠道不重复建号
 - 用户模块：列表 / 详情 / 新建 / 编辑 / 改密 / 停用启用；改密与停用即时撤销旧 token
 - 统一 JWT 签发，下游不感知登录方式差异
+
+**通讯录同步**（本轮）
+- `IdpDirectoryClient` 防腐层：飞书 `contact/v3/users/find_by_department`、钉钉 `contact/users`，分页拉取后归一为 `IdpProfile`
+- `UserSyncApplicationService` 按 `(provider, unionId)` 幂等 upsert：新建走 JIT 最小权限，已有只对齐姓名/手机号/部门，不动状态与已有授权
+- 手动端点 `POST /api/users/sync/{feishu|dingtalk}` 始终可用；定时任务由 `idp.sync.enabled` 控制，默认关闭
 
 **基础设施**
 - 持久化：**MyBatis-Plus 3.5 + MySQL 8**（dev 默认 H2 自包含），Flyway 管理 schema 迁移（V1 身份 / V2 凭证）
@@ -73,9 +79,9 @@ erp-platform (parent pom)
 ├── iam-service         身份主数据域（首个落地的域）
 │   └── cn.chenxiky.iam
 │       ├── domain         领域层：Identity 聚合根、IdpBinding、AccessGrant、UserCredential、SmsCode、领域事件、仓储接口
-│       ├── application    应用服务：AuthApplicationService(四种登录)、UserApplicationService(用户CRUD)、准入/审批/离职/JIT 用例编排
-│       ├── infrastructure 基础设施：MyBatis-Plus 仓储、Redis/内存缓存(黑名单+验证码)、IdP 客户端(mock/http)、短信发送器、Outbox 投递器、离职对账、JWT/Security
-│       └── interfaces     用户接口层：AuthController、UserController、IdentityController
+│       ├── application    应用服务：AuthApplicationService(四种登录+授权页)、UserApplicationService(用户CRUD)、UserSyncApplicationService(通讯录同步)、准入/审批/离职/JIT 用例编排
+│       ├── infrastructure 基础设施：MyBatis-Plus 仓储、Redis/内存缓存(黑名单+验证码+OAuth state)、IdP 与 Directory 客户端(mock/http)、短信发送器、Idp 同步调度、Outbox 投递器、离职对账、JWT/Security
+│       └── interfaces     用户接口层：AuthController、UserController、IdentityController、IdpSyncController
 └── gateway             统一网关：Spring Cloud Gateway + JWT 验签 + 路由 + CORS + 限流
 ```
 
@@ -147,6 +153,27 @@ curl -X POST http://localhost:18080/api/auth/login/feishu  -H 'Content-Type: app
 curl -X POST http://localhost:18080/api/auth/login/dingtalk -H 'Content-Type: application/json' -d '{"code":"dingtalk-u-001"}'
 ```
 
+**真实 OAuth2 授权**（`idp.mode=real`）：
+
+```bash
+# 模式探测（不生成 state）
+curl http://localhost:18080/api/auth/mode
+
+# 下发授权页：返回 {mode, authorizeUrl, state, expiresIn}，前端跳转 authorizeUrl
+curl "http://localhost:18080/api/auth/authorize-url/feishu?redirectUri=https://your-domain.com/auth/callback"
+
+# 回调页把 code 与 state 一起 POST 回来；后端校验 state 并一次性消费（防 CSRF / 重放）
+curl -X POST http://localhost:18080/api/auth/login/feishu \
+  -H 'Content-Type: application/json' -d '{"code":"<回调code>","state":"<上一步state>"}'
+```
+
+**通讯录同步**（需 Bearer token，返回 `{provider, mode, total, created, updated, skipped}`）：
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST http://localhost:18080/api/users/sync/feishu
+curl -H "Authorization: Bearer $TOKEN" -X POST http://localhost:18080/api/users/sync/dingtalk
+```
+
 **用户模块**（需带 Bearer token）：
 
 ```bash
@@ -172,6 +199,22 @@ curl -X POST http://localhost:18080/api/internal/identity/id-demo-employee/disab
 
 H2 控制台：`http://localhost:18080/h2-console`，JDBC URL `jdbc:h2:mem:iamdb`，用户 `sa`，密码空。可查 `sc_cxky_identity` / `sc_cxky_idp_binding` / `sc_cxky_access_grant` / `sc_cxky_outbox` / `sc_cxky_user_credential` 五张表。
 
+### 真实飞书 / 钉钉接入
+
+代码链路已完整，`IDP_MODE=real` 即切换到真实 OAuth2 与通讯录 API。最后一步需要你在两家开放平台创建应用并注入配置：
+
+| 渠道 | 需要提供的环境变量 | 开放平台侧配置 |
+|---|---|---|
+| 飞书 | `FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_REDIRECT_URI` | 自建应用 → 凭据与基础信息；安全设置登记重定向 URL；开通「获取用户基本信息」与通讯录读权限 |
+| 钉钉 | `DINGTALK_APP_KEY`、`DINGTALK_APP_SECRET`、`DINGTALK_REDIRECT_URI` | 应用详情 → AppKey / AppSecret；配置回调域名；开通登录用户信息与通讯录部门成员读权限 |
+| 通用 | `IDP_MODE=real` | 前端 `VITE_IDP_REDIRECT_URI` 与后端 `*_REDIRECT_URI` 保持一致 |
+
+**关键约束**：回调地址必须**公网可达**且已在开放平台登记。本地 `http://localhost:5174/auth/callback` 无法被飞书 / 钉钉直接回调，需内网穿透（cpolar / ngrok 等）或部署到公网域名；把穿透后的地址同时写进后端 `*_REDIRECT_URI` 与前端 `VITE_IDP_REDIRECT_URI`。前端回调页为 `/auth/callback`，会比对 `state` 后把 `code + state` 提交给后端。
+
+通讯录同步额外需要应用具备组织通讯录读权限；`idp.sync.feishu-department-id`（默认 `0`）与 `idp.sync.dingtalk-dept-id`（默认 `1`）指定同步起点部门。定时同步由 `IDP_SYNC_ENABLED=true` 开启，手动端点始终可用。
+
+**诚实的能力边界**：真实 OAuth2 与通讯录 API 按飞书开放平台 v3 / 钉钉 v1.0 官方文档实现，但由于本仓库未持有真实企业凭证，已验证的是「授权页 URL 拼接、`state` 一次性校验、凭证缺失时的可操作报错、mock 模式全链路」，**未做真实企业的端到端登录验证**。填入你的凭证后即可联调；若第三方响应字段与文档有出入，只需调整 `Http*IdpClient` / `Http*DirectoryClient` 里的字段映射，领域层与应用层无需改动（防腐层隔离）。
+
 ### 配套前端（可选）
 
 启动前端控制台后，可直接在界面上操作身份管理、供应商准入与领域事件，无需手敲 curl：
@@ -190,10 +233,12 @@ pnpm install && pnpm dev        # 打开 http://localhost:5174
 mvn test
 ```
 
-验证领域不变量与认证用例，共 16 个：
+验证领域不变量、认证、真实模式防护与通讯录同步，共 23 个：
 - `IdentityTest`（5）：未审批无交易权限、离职幂等发事件、绑定不重复、过期授权失效、审计只读
 - `AuthModelTest`（7）：密码校验/改密/禁用、验证码一次性/过期/尝试上限、IdpProfile 校验
 - `AuthIntegrationTest`（4）：账号密码登录、验证码登录 + JIT、飞书/钉钉 JIT + union_id 归一、用户 CRUD 全生命周期
+- `IdpSyncIntegrationTest`（4）：mock 授权页标记、飞书同步幂等性与主数据对齐、钉钉渠道隔离、第三方登录复用同步身份
+- `IdpRealModeTest`（3）：凭证缺失的可操作报错、真实授权页含 state、state 无效时拒绝登录且不触达第三方
 
 ## 开源协议
 
@@ -204,14 +249,14 @@ mvn test
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | 一 · 基础设施 + 身份主数据 | MyBatis-Plus/MySQL/Redis、Flyway、Outbox 投递器、离职定时对账、网关 JWT 验签 + 限流；IAM 域 DDD 骨架、多 binding、五维授权、准入 / 离职 | ✅ 已落地 |
-| 二 · 认证与治理入口 | 四种登录（账号密码 / 手机验证码 / 飞书 / 钉钉）、用户模块、JIT 建账号、token 撤销；审批回调（验签 + 幂等）、授权码 + PKCE 前端对接 | 🟡 主体已落地 |
+| 二 · 认证与治理入口 | 四种登录、用户模块、JIT 建账号、token 撤销、真实 OAuth2 授权页 + state 回调、通讯录用户同步；审批回调（验签 + 幂等）、PKCE | 🟡 主体已落地 |
 | 三 · 采购与供应链协同 | 采购域、供应商门户、履约与物流域首批能力，接入 Agent（采购跟单 / 异常跟踪） | 规划中 |
 | 四 · 交易与库存全链路 | 商品 / 交易 / 库存 / 计划 / 财务域，读写分离、中台读网关、MCP Tool Provider | 规划中 |
 | 五 · 平台化 | 多租户、开放平台、可组合装配、计费与成本计量 | 规划中 |
 
 **当前阶段的能力边界**：
 
-- 四种登录已可用：dev 环境飞书/钉钉用 mock 授权码（形如 `feishu-u-001`）免企业凭证跑通；**生产接入真实 OAuth2 需在 `idp.feishu.*` / `idp.dingtalk.*` 配好企业应用凭证**，前端授权跳转与 PKCE 回调页面待对接。
+- 四种登录已可用，`idp.mode` 一键切换 mock / real：real 模式的真实授权页跳转、`state` 防 CSRF 与一次性消费、前端 `/auth/callback` 回调页均已落地；填入企业凭证 + 公网可达回调地址后即可真实联调，PKCE 待后续接入。
 - 短信发送：dev 用日志发送器并在响应中透出验证码便于演示；prod 走 `sms.gateway.url` 配置的 HTTP 网关（需接真实短信厂商），验证码绝不透出。
 - 用户模块的权限校验（谁能建用户/改密/停用）尚未接入，当前仅保证登录态；生产需在前置 PEP 加角色校验。
 - 网关已落地 Spring Cloud Gateway 统一验签 + 路由 + CORS + 内存限流；分布式限流（Redis RateLimiter）与服务注册发现（Nacos）待后续接入。

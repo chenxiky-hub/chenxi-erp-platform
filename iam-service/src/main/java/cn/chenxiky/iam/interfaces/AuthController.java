@@ -1,8 +1,8 @@
 package cn.chenxiky.iam.interfaces;
 
+import cn.chenxiky.common.web.exception.BizException;
 import cn.chenxiky.common.web.result.R;
 import cn.chenxiky.iam.application.AuthApplicationService;
-import cn.chenxiky.iam.application.IdentityApplicationService;
 import cn.chenxiky.iam.domain.model.AuthProvider;
 import cn.chenxiky.iam.domain.model.Identity;
 import cn.chenxiky.iam.domain.repository.IdentityRepository;
@@ -13,13 +13,14 @@ import java.util.Map;
 
 /**
  * 认证接口层：只做协议适配与用例调用，不含业务规则。
- * 五种入口：
+ * 五种入口 + 授权页下发：
  * <ul>
- *   <li>/auth/login          手机号直登（历史演示，保留兼容）</li>
- *   <li>/auth/login/password 账号密码</li>
- *   <li>/auth/sms/send       下发短信验证码</li>
- *   <li>/auth/login/sms      短信验证码登录（含 JIT 注册）</li>
- *   <li>/auth/login/{feishu|dingtalk}  第三方授权码登录（含 JIT 建账号）</li>
+ *   <li>GET  /auth/authorize-url/{feishu|dingtalk}  下发真实授权页地址（含一次性 state）</li>
+ *   <li>POST /auth/login/password 账号密码</li>
+ *   <li>POST /auth/sms/send       下发短信验证码</li>
+ *   <li>POST /auth/login/sms      短信验证码登录（含 JIT 注册）</li>
+ *   <li>POST /auth/login/{feishu|dingtalk}  第三方授权码登录（code + state，含 JIT 建账号）</li>
+ *   <li>POST /auth/login          手机号直登（历史演示，保留兼容）</li>
  * </ul>
  */
 @RestController
@@ -36,6 +37,20 @@ public class AuthController {
         this.authApp = authApp;
         this.identityRepository = identityRepository;
         this.tokenService = tokenService;
+    }
+
+    /** 模式探测：不生成 state，供前端初始化登录页。 */
+    @GetMapping("/mode")
+    public R<Map<String, Object>> mode() {
+        return R.ok(Map.of("mode", authApp.mode()));
+    }
+
+    /** 下发第三方授权页地址。mock 模式返回 mode=mock，前端改用演示授权码。 */
+    @GetMapping("/authorize-url/{provider}")
+    public R<AuthApplicationService.AuthorizeResult> authorizeUrl(
+            @PathVariable("provider") String provider,
+            @RequestParam(value = "redirectUri", required = false) String redirectUri) {
+        return R.ok(authApp.authorizeUrl(parseProvider(provider), redirectUri));
     }
 
     /** 账号密码登录。 */
@@ -56,16 +71,18 @@ public class AuthController {
         return R.ok(authApp.loginBySms(body.get("mobile"), body.get("code")));
     }
 
-    /** 飞书授权码登录。 */
+    /** 飞书授权码登录（真实模式需带 state）。 */
     @PostMapping("/login/feishu")
     public R<AuthApplicationService.LoginResult> loginByFeishu(@RequestBody Map<String, String> body) {
-        return R.ok(authApp.loginByThirdParty(AuthProvider.FEISHU, body.get("code")));
+        return R.ok(authApp.loginByThirdParty(AuthProvider.FEISHU,
+                body.get("code"), body.get("state")));
     }
 
-    /** 钉钉授权码登录。 */
+    /** 钉钉授权码登录（真实模式需带 state）。 */
     @PostMapping("/login/dingtalk")
     public R<AuthApplicationService.LoginResult> loginByDingtalk(@RequestBody Map<String, String> body) {
-        return R.ok(authApp.loginByThirdParty(AuthProvider.DINGTALK, body.get("code")));
+        return R.ok(authApp.loginByThirdParty(AuthProvider.DINGTALK,
+                body.get("code"), body.get("state")));
     }
 
     /**
@@ -86,5 +103,11 @@ public class AuthController {
                 "identityId", identity.id(),
                 "loginName", mobile,
                 "expiresIn", tokenService.getExpireSeconds()));
+    }
+
+    private AuthProvider parseProvider(String raw) {
+        if ("feishu".equalsIgnoreCase(raw)) return AuthProvider.FEISHU;
+        if ("dingtalk".equalsIgnoreCase(raw)) return AuthProvider.DINGTALK;
+        throw new BizException(400, "不支持的第三方渠道：" + raw);
     }
 }
