@@ -1,5 +1,38 @@
 server:
-  port: 8080
+  port: ${GATEWAY_PORT:8080}
+
 spring:
   application:
     name: gateway
+  cloud:
+    gateway:
+      routes:
+        - id: iam-service
+          uri: ${IAM_SERVICE_URI:http://localhost:18080}
+          predicates:
+            - Path=/api/**
+          filters:
+            - StripPrefix=0
+
+# 与 iam-service 共享（生产必须一致，通过环境变量注入同一密钥）
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  issuer: ${JWT_ISSUER:iam-service}
+
+gateway:
+  # 白名单：登录、健康检查、内部演示接口（生产应收紧 /api/internal/**）
+  whitelist:
+    - /api/auth/login
+    - /actuator/**
+    - /api/internal/**
+  cors:
+    allowed-origin: ${CORS_ORIGIN:http://localhost:5174}
+  rate-limit:
+    max: ${RATE_LIMIT_MAX:100}
+    window-ms: 1000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

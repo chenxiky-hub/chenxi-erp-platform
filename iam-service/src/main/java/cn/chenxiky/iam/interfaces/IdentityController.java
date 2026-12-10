@@ -85,7 +85,7 @@ public class IdentityController {
 
     /** 钉钉审批联动 → 审批凭证翻译成授权。 */
     @PostMapping("/{identityId}/grants")
-    public R<Void> grantByApproval(@PathVariable String identityId, @RequestBody Map<String, String> body) {
+    public R<Void> grantByApproval(@PathVariable("identityId") String identityId, @RequestBody Map<String, String> body) {
         applicationService.grantByApproval(identityId,
                 AccessGrant.DataScope.valueOf(body.getOrDefault("scope", "TENANT")),
                 body.getOrDefault("operations", "read"),
@@ -95,7 +95,7 @@ public class IdentityController {
 
     /** 离职禁用 → 改 status + 发领域事件（outbox）。 */
     @PostMapping("/{identityId}/disable")
-    public R<Void> disable(@PathVariable String identityId) {
+    public R<Void> disable(@PathVariable("identityId") String identityId) {
         applicationService.disableEmployee(identityId);
         return R.ok(null);
     }

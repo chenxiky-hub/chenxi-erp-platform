@@ -2,42 +2,55 @@ package cn.chenxiky.iam.infrastructure.persistence;
 
 import cn.chenxiky.common.ddd.DomainEvent;
 import cn.chenxiky.iam.domain.repository.OutboxRepository;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
-/** Outbox 领域仓储实现：把领域事件写成 outbox 记录，与业务数据同事务。 */
+/** Outbox 领域仓储实现（MyBatis-Plus）：事件与业务数据同事务落库。 */
 @Repository
 public class OutboxRepositoryImpl implements OutboxRepository {
 
-    private final OutboxJpaRepository jpa;
+    private final OutboxMapper mapper;
 
-    public OutboxRepositoryImpl(OutboxJpaRepository jpa) {
-        this.jpa = jpa;
+    public OutboxRepositoryImpl(OutboxMapper mapper) {
+        this.mapper = mapper;
     }
 
     @Override
     public void append(String aggregateId, DomainEvent event, String payload) {
-        jpa.save(new OutboxEntity(event.eventId(), aggregateId, payload, event.occurredAt()));
+        mapper.insert(new OutboxEntity(event.eventId(), aggregateId, payload, event.occurredAt()));
     }
 
     @Override
     public Iterable<OutboxRecord> listPending(Instant now, int limit) {
-        return jpa.findPending(now).stream()
-                .limit(limit)
+        return mapper.selectList(Wrappers.<OutboxEntity>lambdaQuery()
+                        .isNull(OutboxEntity::getPublishedAt)
+                        .le(OutboxEntity::getOccurredAt, LocalDateTime.ofInstant(now, ZoneOffset.UTC))
+                        .orderByAsc(OutboxEntity::getOccurredAt)
+                        .last("limit " + limit))
+                .stream()
                 .map(e -> new OutboxRecord(e.getEventId(), e.getAggregateId(), e.getPayload(), e.getOccurredAt()))
                 .toList();
     }
 
     @Override
     public Iterable<OutboxRecord> findAll() {
-        return jpa.findAll().stream()
+        return mapper.selectList(Wrappers.<OutboxEntity>lambdaQuery()
+                        .orderByAsc(OutboxEntity::getOccurredAt))
+                .stream()
                 .map(e -> new OutboxRecord(e.getEventId(), e.getAggregateId(), e.getPayload(), e.getOccurredAt()))
                 .toList();
     }
 
     @Override
     public void markPublished(String eventId, Instant now) {
-        jpa.findById(eventId).ifPresent(e -> e.markPublished(now));
+        OutboxEntity e = mapper.selectById(eventId);
+        if (e != null) {
+            e.markPublished(now);
+            mapper.updateById(e);
+        }
     }
 }

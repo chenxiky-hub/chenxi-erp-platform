@@ -12,12 +12,31 @@
 
   <artifactId>gateway</artifactId>
   <name>gateway</name>
-  <description>统一认证网关骨架：静态路由 + JWT 验签占位（真实用 Spring Cloud Gateway + Nacos）</description>
+  <description>统一认证网关：Spring Cloud Gateway + JWT 验签 + 路由 + CORS + 限流</description>
 
   <dependencies>
     <dependency>
+      <groupId>org.springframework.cloud</groupId>
+      <artifactId>spring-cloud-starter-gateway</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-web</artifactId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <!-- JWT 验签（与 iam-service 共享密钥配置） -->
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-impl</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-jackson</artifactId>
+      <scope>runtime</scope>
     </dependency>
   </dependencies>
 

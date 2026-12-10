@@ -1,33 +1,43 @@
+# 公共配置：端口、JWT、JPA 通用项。数据源与 schema 策略由 profile 决定。
+# 本地默认 dev（H2 自包含）；生产用 prod（MySQL + Flyway）。
 server:
-  port: 18080
+  port: ${SERVER_PORT:18080}
 
 spring:
   application:
     name: iam-service
-  datasource:
-    url: jdbc:h2:mem:iamdb;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
-    driver-class-name: org.h2.Driver
-    username: sa
-    password:
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   jpa:
-    hibernate:
-      ddl-auto: update
-    defer-datasource-initialization: true
     open-in-view: false
     show-sql: false
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
+  # 公共默认关闭脚本初始化；dev profile 覆盖为 always 以加载 data.sql 种子数据
   sql:
     init:
-      mode: always
+      mode: never
+  h2:
+    console:
+      enabled: false
 
 jwt:
-  # 演示用固定密钥（BASE64，>=256bit）。生产必须走配置中心注入，禁止硬编码。
-  secret: Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=
-  expire-seconds: 3600
-  issuer: iam-service
+  # 演示用固定密钥（BASE64，>=256bit）。生产必须通过 JWT_SECRET 环境变量注入，禁止硬编码。
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: ${JWT_EXPIRE_SECONDS:3600}
+  issuer: ${JWT_ISSUER:iam-service}
+
+# 可靠性兜底：outbox 投递 + 离职对账
+outbox:
+  dispatcher:
+    enabled: true
+    fixed-delay-ms: 5000
+    batch-size: 50
+reconcile:
+  offboarding:
+    enabled: true
+    fixed-delay-ms: 60000
+# HR 主源离职名单（演示用逗号分隔 identityId；生产替换为对接 HR 系统的 HrSource 实现）
+hr:
+  terminated-ids: ${HR_TERMINATED_IDS:}
 
 # 生产接 OIDC 时在此加两个 ClientRegistration（钉钉 / 飞书），
 # 登录入口 /oauth2/authorization/{registrationId}，回调 /login/oauth2/code/{registrationId}。

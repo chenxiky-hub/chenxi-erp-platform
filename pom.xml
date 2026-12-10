@@ -23,7 +23,9 @@
     <maven.compiler.target>17</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <spring.boot.version>3.2.4</spring.boot.version>
+    <spring.cloud.version>2023.0.3</spring.cloud.version>
     <jjwt.version>0.12.5</jjwt.version>
+    <mybatis-plus.version>3.5.11</mybatis-plus.version>
   </properties>
 
   <dependencyManagement>
@@ -32,6 +34,13 @@
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-dependencies</artifactId>
         <version>${spring.boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.springframework.cloud</groupId>
+        <artifactId>spring-cloud-dependencies</artifactId>
+        <version>${spring.cloud.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -55,6 +64,11 @@
         <artifactId>jjwt-jackson</artifactId>
         <version>${jjwt.version}</version>
       </dependency>
+      <dependency>
+        <groupId>com.baomidou</groupId>
+        <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+        <version>${mybatis-plus.version}</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 
@@ -67,6 +81,7 @@
           <version>3.11.0</version>
           <configuration>
             <release>17</release>
+            <parameters>true</parameters>
           </configuration>
         </plugin>
         <plugin>

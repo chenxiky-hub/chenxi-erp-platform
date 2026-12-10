@@ -58,16 +58,28 @@ public class JwtTokenService {
                 .compact();
     }
 
-    /** 验签并取回 identity_id；签名不对 / 过期都会抛异常。 */
-    public String verifyAndGetIdentityId(String token) {
-        return Jwts.parser()
+    /** 验签并解析完整 claims（identity_id / jti / iat）；签名不对 / 过期都会抛异常。 */
+    public TokenClaims verifyAndParse(String token) {
+        var payload = Jwts.parser()
                 .verifyWith(key)
                 .requireIssuer(issuer)
                 .build()
                 .parseSignedClaims(token)
-                .getPayload()
-                .getSubject();
+                .getPayload();
+        return new TokenClaims(
+                payload.getSubject(),
+                payload.getId(),
+                payload.getIssuedAt() == null ? 0 : payload.getIssuedAt().getTime() / 1000);
     }
+
+    /** 兼容旧调用：只取 identity_id。 */
+    public String verifyAndGetIdentityId(String token) {
+        return verifyAndParse(token).identityId();
+    }
+
+    /** token 解析结果：身份、jti、签发时间(epoch 秒)。 */
+    public record TokenClaims(String identityId, String jti, long issuedAtEpochSec) {}
+
 
     public long getExpireSeconds() {
         return expireSeconds;

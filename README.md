@@ -3,6 +3,9 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 ![Java](https://img.shields.io/badge/Java-17-orange.svg)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2-green.svg)
+![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5-blue.svg)
+![MySQL](https://img.shields.io/badge/MySQL-8.0-00758F.svg)
+![Redis](https://img.shields.io/badge/Redis-7.x-DC382D.svg)
 
 > 把电商全链路按领域拆开，做成**可组合、可渐进启用、AI 原生**的 ERP 底座，服务多平台、多店铺、人少活多的中小跨境出海团队。
 >
@@ -38,16 +41,22 @@
 4. **读写非对称**：内部域读走中台读网关、写回 ERP 域并带 HITL；对外（MCP / 开放平台）同样按读写分层授权。
 5. **身份归一 + 单一组织主源**：一个自然人一条 Identity，钉钉 / 飞书 / 本地账号只是 binding；组织架构只认一个主源，其余系统读镜像。
 
-## 当前实现状态（第一阶段 · 身份主数据域）
+## 当前实现状态（第一阶段 · 身份主数据域 + 基础设施）
 
-已完成 IAM 域的 DDD 四层闭环，可运行验证：
+已完成 IAM 域的 DDD 四层闭环与生产级基础设施，可运行验证：
 
+**领域**
 - `Identity` 聚合根 + 多 `idp_binding`（一人多登录方式）+ 五维 `AccessGrant`（数据范围×操作×字段×用途×时效）
-- 供应商准入与潜在供应商注册、钉钉审批联动授权、离职自动禁用与 outbox 留痕
-- 本地 JWT 签发与验签（PDP / PEP 分离骨架）
-- H2 内存库自包含运行，不依赖 MySQL / Redis / Nacos
+- 供应商准入、钉钉审批联动授权、离职禁用
 
-其余域（商品 / 交易 / 履约 / 库存 / 采购 / 计划 / 财务 / 物流）按领域设计留有扩展位，尚未落地。
+**基础设施**（本轮）
+- 持久化：**MyBatis-Plus 3.5 + MySQL 8**（dev 默认 H2 自包含），Flyway 管理 schema 迁移
+- 缓存：**Redis**（prod）/ 内存实现（dev）双实现——token 撤销名单支持离职即时失效
+- 可靠性：**Outbox 投递器 + 离职定时对账**，落实"事件求时效、定时求可靠"
+- 网关：**Spring Cloud Gateway** 统一 JWT 验签 + 路由 + CORS + QPS 限流
+- 多环境 profile：`SPRING_PROFILES_ACTIVE=dev|prod` 切换，敏感配置走环境变量
+
+其余域（商品 / 交易 / 履约 / 库存 / 采购 / 计划 / 财务 / 物流）按领域设计留有扩展位，尚未落地。登录注册 / 单点登录属后续领域功能，本轮先完成底座。
 
 ## 技术架构
 
@@ -58,9 +67,9 @@ erp-platform (parent pom)
 │   └── cn.chenxiky.iam
 │       ├── domain         领域层：Identity 聚合根、IdpBinding、AccessGrant、领域事件、仓储接口
 │       ├── application    应用服务：准入/钉钉审批/离职 三个用例编排
-│       ├── infrastructure 基础设施：JPA 仓储实现、Outbox、JWT、Security 配置
+│       ├── infrastructure 基础设施：MyBatis-Plus 仓储、Redis/内存缓存、Outbox 投递器、离职对账、JWT/Security
 │       └── interfaces     用户接口层：AuthController、IdentityController
-└── gateway             网关骨架占位（目标：Spring Cloud Gateway + Nacos + Sentinel）
+└── gateway             统一网关：Spring Cloud Gateway + JWT 验签 + 路由 + CORS + 限流
 ```
 
 依赖方向：`interfaces → application → domain ← infrastructure`，领域层不依赖任何技术框架（只依赖 common 里的 DDD 抽象）。
@@ -74,10 +83,13 @@ erp-platform (parent pom)
 | 单 Identity 多 binding | `Identity` + `IdpBinding`，`UNIQUE(idp_type, external_id)` |
 | 供应商准入 / 潜在供应商注册 | `IdentityApplicationService.createPartner()` |
 | 钉钉审批联动授权 | `grantByApproval()`，`source=审批单ID` 可回溯 |
-| 离职自动禁用 | `disableEmployee()` → `IdentityDisabledEvent` → outbox |
+| 离职自动禁用 | `disableEmployee()` → 即时写 token 黑名单 + `IdentityDisabledEvent` → outbox |
 | 五维授权 | `AccessGrant`（数据范围×操作×字段×用途×时效） |
-| outbox + 幂等 | `OutboxRepository` + `AggregateRoot.pullEvents()` |
-| PDP / PEP 分离 | `JwtTokenService`（自包含 token）+ `JwtAuthenticationFilter`（本地验签） |
+| outbox + 幂等 | `OutboxRepository` + `AggregateRoot.pullEvents()` + `OutboxDispatcher` 定时投递 |
+| 定时对账兜底 | `OffboardingReconciler` 比对 HR 主源差异，统一走 `disableEmployee()` |
+| PDP / PEP 分离 | `JwtTokenService`（自包含 token）+ `JwtAuthenticationFilter` + 网关 `JwtAuthGlobalFilter` |
+| token 即时撤销 | `TokenBlacklist`（Redis prod / 内存 dev），按 jti 与 identity 失效时间双维度 |
+| 持久化 | MyBatis-Plus `BaseMapper` + LambdaQueryWrapper，领域仓储接口不变 |
 
 ## 快速开始
 
@@ -89,8 +101,23 @@ erp-platform (parent pom)
 ```bash
 git clone https://github.com/chenxiky-hub/chenxi-erp-platform.git
 cd chenxi-erp-platform
-mvn clean install          # 首次构建
+mvn clean install                                   # 首次构建
+mvn -pl iam-service spring-boot:run                 # dev profile（H2 自包含，默认）
+```
+
+**生产模式**（MySQL + Redis，需先准备中间件与库）：
+```bash
+SPRING_PROFILES_ACTIVE=prod \
+DB_URL='jdbc:mysql://host:3306/chenxi_erp?...' DB_USER=xxx DB_PASSWORD=xxx \
+REDIS_HOST=xxx JWT_SECRET='<BASE64 密钥>' \
 mvn -pl iam-service spring-boot:run
+```
+Flyway 会在启动时自动执行 `db/migration/V1__init.sql` 建表。
+
+**网关**（可选，统一入口，默认 8080）：
+```bash
+mvn -pl gateway spring-boot:run
+# 路由：/api/** → iam-service(18080)；登录接口白名单，其余需 Bearer JWT
 ```
 
 ### 验证接口（默认端口 18080）
@@ -140,15 +167,15 @@ mvn test
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 一 · 身份与主数据 | IAM 域 DDD 骨架、多 binding、五维授权、准入 / 离职、outbox、本地 JWT | ✅ 已落地 |
-| 二 · 认证与治理入口 | 钉钉 / 飞书 OIDC + PKCE、审批回调（验签 + 幂等）、离职定时对账、网关 JWT 验签 | 规划中 |
+| 一 · 基础设施 + 身份主数据 | MyBatis-Plus/MySQL/Redis、Flyway、Outbox 投递器、离职定时对账、网关 JWT 验签 + 限流；IAM 域 DDD 骨架、多 binding、五维授权、准入 / 离职、本地 JWT | ✅ 已落地 |
+| 二 · 认证与治理入口 | 登录注册 / 用户模块、钉钉 / 飞书 OIDC + PKCE、审批回调（验签 + 幂等） | 规划中 |
 | 三 · 采购与供应链协同 | 采购域、供应商门户、履约与物流域首批能力，接入 Agent（采购跟单 / 异常跟踪） | 规划中 |
 | 四 · 交易与库存全链路 | 商品 / 交易 / 库存 / 计划 / 财务域，读写分离、中台读网关、MCP Tool Provider | 规划中 |
 | 五 · 平台化 | 多租户、开放平台、可组合装配、计费与成本计量 | 规划中 |
 
 **当前阶段的能力边界**：
 
-- 登录为本地 JWT 签发，钉钉 / 飞书 OIDC 授权码 + PKCE 已在规划中（配置位预留于 `application.yml`）。
-- 网关当前为骨架占位，后续接入 Spring Cloud Gateway + Nacos + Sentinel。
-- 钉钉审批回调、离职定时对账规划中，当前已落地接收后的领域逻辑（事件 → outbox）。
-- 当前版本使用 H2 + 本地 JWT 自包含运行，尚未接入生产中间件，适合本地评估与二次开发。
+- 登录为本地手机号签发 JWT；登录注册 / 用户模块与钉钉 / 飞书 OIDC 授权码 + PKCE 属后续领域功能（配置位已预留）。
+- 网关已落地 Spring Cloud Gateway 统一验签 + 路由 + CORS + 内存限流；分布式限流（Redis RateLimiter）与服务注册发现（Nacos）待后续接入。
+- 钉钉审批回调规划中，当前已落地接收后的领域逻辑（事件 → outbox）。
+- dev 默认 H2 + 内存黑名单自包含运行（clone 即可评估）；prod 切 MySQL + Redis，敏感配置走环境变量。
