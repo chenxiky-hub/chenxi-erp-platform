@@ -41,6 +41,8 @@ class IdpRealModeTest {
     @Mock IdentityApplicationService identityApp;
     @Mock JwtTokenService tokenService;
     @Mock OAuthStateStore stateStore;
+    @Mock cn.chenxiky.iam.domain.repository.RoleRepository roleRepository;
+    @Mock cn.chenxiky.iam.domain.repository.MenuRepository menuRepository;
 
     /** 模拟「凭证未配置」的真实客户端：authorizeUrl 抛可操作提示。 */
     private final IdpClient feishuClient = new IdpClient() {
@@ -69,7 +71,7 @@ class IdpRealModeTest {
         return new AuthApplicationService(identityRepository, credentialRepository,
                 smsCodeRepository, smsSender, passwordHasher,
                 Map.of(AuthProvider.FEISHU, client), identityApp, tokenService,
-                props, stateStore);
+                props, stateStore, roleRepository, menuRepository);
     }
 
     @Test

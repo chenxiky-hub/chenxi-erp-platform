@@ -19,8 +19,9 @@ import java.util.Map;
  * 本地 JWT 签发与验签。对应方案 3.1：token 自包含 identity_id + scope + purpose + org_id，
  * 网关和域本地验签，不实时打 IAM。
  *
- * <p>自包含声明里带 jti（供撤销名单用），过期时间短（15min 量级，这里为演示放宽）。
- * 生产环境的 IdP OIDC 登录入口另行接入，这里先用本地登录签发。
+ * <p>RBAC 扩展：claims 并入 roles（角色编码）与 permissions（按钮权限标识集合），
+ * 下游（网关 / 前端 v-permission）自包含校验，不回源查询。角色或授权变更时
+ * 由应用层撤销 token 强制重登，保证权限即时生效。
  */
 @Service
 public class JwtTokenService {
@@ -38,6 +39,14 @@ public class JwtTokenService {
     }
 
     public String issue(Identity identity) {
+        return issue(identity, List.of(), List.of());
+    }
+
+    /**
+     * RBAC 签发：角色编码 + 权限标识进 claims。
+     * permissions = 角色名下按钮节点（menuType=F）的 perms 集合。
+     */
+    public String issue(Identity identity, List<String> roleCodes, List<String> permissions) {
         Instant now = Instant.now();
         Map<String, Object> claims = new HashMap<>();
         claims.put("identity_id", identity.id());
@@ -47,6 +56,8 @@ public class JwtTokenService {
         claims.put("scopes", identity.getGrants().stream()
                 .map(AccessGrant::operations).toList());
         claims.put("purpose", "business");
+        claims.put("roles", roleCodes == null ? List.of() : roleCodes);
+        claims.put("permissions", permissions == null ? List.of() : permissions);
         return Jwts.builder()
                 .claims(claims)
                 .subject(identity.id())
@@ -58,7 +69,7 @@ public class JwtTokenService {
                 .compact();
     }
 
-    /** 验签并解析完整 claims（identity_id / jti / iat）；签名不对 / 过期都会抛异常。 */
+    /** 验签并解析完整 claims（identity_id / jti / iat / roles / permissions）；签名不对 / 过期都会抛异常。 */
     public TokenClaims verifyAndParse(String token) {
         var payload = Jwts.parser()
                 .verifyWith(key)
@@ -69,7 +80,9 @@ public class JwtTokenService {
         return new TokenClaims(
                 payload.getSubject(),
                 payload.getId(),
-                payload.getIssuedAt() == null ? 0 : payload.getIssuedAt().getTime() / 1000);
+                payload.getIssuedAt() == null ? 0 : payload.getIssuedAt().getTime() / 1000,
+                readList(payload.get("roles")),
+                readList(payload.get("permissions")));
     }
 
     /** 兼容旧调用：只取 identity_id。 */
@@ -77,9 +90,18 @@ public class JwtTokenService {
         return verifyAndParse(token).identityId();
     }
 
-    /** token 解析结果：身份、jti、签发时间(epoch 秒)。 */
-    public record TokenClaims(String identityId, String jti, long issuedAtEpochSec) {}
+    @SuppressWarnings("unchecked")
+    private List<String> readList(Object raw) {
+        if (raw instanceof List<?> list) {
+            return list.stream().map(String::valueOf).toList();
+        }
+        return List.of();
+    }
 
+    /** token 解析结果：身份、jti、签发时间(epoch 秒)、角色编码、权限标识。 */
+    public record TokenClaims(String identityId, String jti, long issuedAtEpochSec,
+                              List<String> roles, List<String> permissions) {
+    }
 
     public long getExpireSeconds() {
         return expireSeconds;

@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -50,6 +51,8 @@ public class AuthApplicationService {
     private final JwtTokenService tokenService;
     private final IdpProperties idpProperties;
     private final OAuthStateStore stateStore;
+    private final cn.chenxiky.iam.domain.repository.RoleRepository roleRepository;
+    private final cn.chenxiky.iam.domain.repository.MenuRepository menuRepository;
     private final SecureRandom random = new SecureRandom();
 
     public AuthApplicationService(IdentityRepository identityRepository,
@@ -61,7 +64,9 @@ public class AuthApplicationService {
                                   IdentityApplicationService identityApp,
                                   JwtTokenService tokenService,
                                   IdpProperties idpProperties,
-                                  OAuthStateStore stateStore) {
+                                  OAuthStateStore stateStore,
+                                  cn.chenxiky.iam.domain.repository.RoleRepository roleRepository,
+                                  cn.chenxiky.iam.domain.repository.MenuRepository menuRepository) {
         this.identityRepository = identityRepository;
         this.credentialRepository = credentialRepository;
         this.smsCodeRepository = smsCodeRepository;
@@ -72,6 +77,8 @@ public class AuthApplicationService {
         this.tokenService = tokenService;
         this.idpProperties = idpProperties;
         this.stateStore = stateStore;
+        this.roleRepository = roleRepository;
+        this.menuRepository = menuRepository;
     }
 
     /** ① 账号密码登录。 */
@@ -186,19 +193,30 @@ public class AuthApplicationService {
     }
 
     private LoginResult issue(Identity identity, String loginName) {
-        String token = tokenService.issue(identity);
+        // RBAC：登录时拉取生效角色 + 按钮权限，进 token claims 与登录结果
+        List<Role> activeRoles = roleRepository.findRolesByIdentityId(identity.id()).stream()
+                .filter(Role::canGrant)
+                .toList();
+        List<String> roleCodes = activeRoles.stream().map(Role::getRoleCode).toList();
+        List<String> permissions = menuRepository.findMenusByIdentityId(identity.id()).stream()
+                .filter(m -> m.getMenuType() == MenuType.BUTTON && m.getPerms() != null)
+                .map(Menu::getPerms)
+                .distinct()
+                .toList();
+        String token = tokenService.issue(identity, roleCodes, permissions);
         return new LoginResult(token, identity.id(), loginName,
                 identity.getIdType().name(), identity.getStatus().name(),
-                tokenService.getExpireSeconds());
+                tokenService.getExpireSeconds(), roleCodes, permissions);
     }
 
     private static boolean isValidMobile(String mobile) {
         return mobile != null && mobile.matches("1[3-9]\\d{9}");
     }
 
-    /** 登录结果。loginName 用于页面水印/顶部展示（真实姓名 / 账号 / 手机号）。 */
+    /** 登录结果。loginName 用于页面水印/顶部展示；roles/permissions 供前端 v-permission。 */
     public record LoginResult(String token, String identityId, String loginName,
-                              String idType, String status, long expiresIn) {}
+                              String idType, String status, long expiresIn,
+                              List<String> roles, List<String> permissions) {}
 
     /** 验证码下发结果：dev 透出验证码供演示，prod 为 null。 */
     public record SmsSendResult(String devCode, int expiresIn) {}
