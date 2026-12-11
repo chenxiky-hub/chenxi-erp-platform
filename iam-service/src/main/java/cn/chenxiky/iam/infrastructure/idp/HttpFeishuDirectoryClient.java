@@ -24,7 +24,8 @@ import java.util.Map;
  */
 public class HttpFeishuDirectoryClient implements IdpDirectoryClient {
 
-    private static final int PAGE_SIZE = 100;
+    /** 飞书 find_by_department 的 page_size 上限是 50（传 100 会报 field validation failed）。 */
+    private static final int PAGE_SIZE = 50;
     private final RestClient client;
     private final ObjectMapper mapper;
     private final IdpProperties.Feishu cfg;

@@ -77,9 +77,10 @@ public class HttpDingtalkIdpClient implements IdpClient {
                     + firstText(tokenJson, "message", "errorMessage", "code"));
         }
         // 2) 取用户信息，unionId 归一
+        // 钉钉 v1.0 新版 API 鉴权用专用头 x-acs-dingtalk-access-token（非标准 Bearer）
         String userBody = IdpHttpSupport.get(client,
                 "https://api.dingtalk.com/v1.0/contact/users/me",
-                "Authorization", "Bearer " + userToken, "钉钉用户信息");
+                "x-acs-dingtalk-access-token", userToken, "钉钉用户信息");
         JsonNode userJson = parse(userBody);
         String unionId = firstText(userJson, "unionId", "openId");
         if (unionId == null) {
