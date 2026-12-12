@@ -3,6 +3,7 @@ package cn.chenxiky.iam.interfaces;
 import cn.chenxiky.common.web.result.R;
 import cn.chenxiky.iam.application.ConfigApplicationService;
 import cn.chenxiky.iam.domain.model.SysConfig;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
@@ -21,8 +22,9 @@ public class ConfigController {
     }
 
     @GetMapping
-    public R<List<Map<String, Object>>> list() {
-        return R.ok(configApp.listConfigs().stream().map(this::toView).toList());
+    @PreAuthorize("hasAuthority('PERM_system:config:list') or hasAuthority('ROLE_ADMIN')")
+    public R<List<Map<String, Object>>> list(@RequestParam(required = false) String keyword) {
+        return R.ok(configApp.listConfigs(keyword).stream().map(this::toView).toList());
     }
 
     @GetMapping("/{configKey}")
@@ -37,6 +39,7 @@ public class ConfigController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('PERM_system:config:edit') or hasAuthority('ROLE_ADMIN')")
     public R<Map<String, Object>> create(@RequestBody Map<String, Object> body) {
         SysConfig config = configApp.createConfig(
                 (String) body.get("configKey"), (String) body.get("configName"),
@@ -45,6 +48,7 @@ public class ConfigController {
     }
 
     @PutMapping("/{configKey}")
+    @PreAuthorize("hasAuthority('PERM_system:config:edit') or hasAuthority('ROLE_ADMIN')")
     public R<Map<String, Object>> update(@PathVariable String configKey,
                                          @RequestBody Map<String, Object> body) {
         SysConfig config = configApp.updateConfig(configKey,
@@ -54,6 +58,7 @@ public class ConfigController {
     }
 
     @DeleteMapping("/{configKey}")
+    @PreAuthorize("hasAuthority('PERM_system:config:edit') or hasAuthority('ROLE_ADMIN')")
     public R<Void> delete(@PathVariable String configKey) {
         configApp.deleteConfig(configKey);
         return R.ok(null);

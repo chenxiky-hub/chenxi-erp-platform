@@ -109,6 +109,26 @@ public class IdentityApplicationService {
             }
             return hit.id();
         }
+        // 主数据归一：同一自然人在不同渠道（钉钉/飞书/企微）unionId 不同，
+        // 按手机号归并到既有身份（挂 binding），而不是重复建号——「一人一条主数据」的领域不变式。
+        if (profile.mobile() != null && !profile.mobile().isBlank()) {
+            String normalized = normalizeMobile(profile.mobile());
+            var byMobile = identityRepository.findAll().stream()
+                    .filter(i -> normalized.equals(normalizeMobile(i.getMobile())))
+                    .findFirst();
+            if (byMobile.isPresent()) {
+                Identity hit = byMobile.get();
+                if (!hit.getStatus().canTransact()) {
+                    throw new BizException(403, "账号不可登录，状态：" + hit.getStatus());
+                }
+                hit.addBinding(new IdpBinding(
+                        "b-" + UUID.randomUUID(), hit.id(), profile.provider().code(),
+                        profile.externalId(), profile.externalOrgId()));
+                // 对齐主数据（同步场景姓名可能更全），不动状态与已有授权
+                identityRepository.save(hit);
+                return hit.id();
+            }
+        }
         Identity identity = new Identity(
                 "id-" + UUID.randomUUID(), IdType.EMPLOYEE, profile.name(), profile.mobile(),
                 profile.externalOrgId(), null, IdentityStatus.ACTIVE);
@@ -123,6 +143,15 @@ public class IdentityApplicationService {
         identityRepository.save(identity);
         flushEvents(identity);
         return identity.id();
+    }
+
+    /** 手机号归一：去掉 +86 前缀与空格，跨渠道（钉钉裸号/飞书带国家码）对齐。 */
+    private static String normalizeMobile(String raw) {
+        if (raw == null) return null;
+        String v = raw.replace(" ", "").replace("-", "");
+        if (v.startsWith("+86")) v = v.substring(3);
+        else if (v.startsWith("86") && v.length() == 13) v = v.substring(2);
+        return v;
     }
 
     /**

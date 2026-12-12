@@ -27,23 +27,57 @@ public class UserApplicationService {
     private final PasswordHasher passwordHasher;
     private final TokenBlacklist tokenBlacklist;
     private final JwtTokenService tokenService;
+    private final ConfigApplicationService configApplicationService;
 
     public UserApplicationService(IdentityRepository identityRepository,
                                   UserCredentialRepository credentialRepository,
                                   PasswordHasher passwordHasher,
                                   TokenBlacklist tokenBlacklist,
-                                  JwtTokenService tokenService) {
+                                  JwtTokenService tokenService,
+                                  ConfigApplicationService configApplicationService) {
         this.identityRepository = identityRepository;
         this.credentialRepository = credentialRepository;
         this.passwordHasher = passwordHasher;
         this.tokenBlacklist = tokenBlacklist;
         this.tokenService = tokenService;
+        this.configApplicationService = configApplicationService;
     }
 
     /** 查询用户列表（控制台只读，不承载业务规则）。 */
     public List<Identity> listUsers() {
         return identityRepository.findAll();
     }
+
+    /**
+     * 分页 + 条件查询（生产口径：列表不全量拉）。
+     * keyword 匹配姓名/手机号/账号（绑定表 local external_id）。
+     */
+    public UserPage listUsersPaged(int pageNum, int pageSize, String keyword,
+                                   String status, String idType) {
+        List<Identity> all = identityRepository.findAll();
+        List<Identity> filtered = all.stream()
+                .filter(i -> status == null || status.isBlank()
+                        || i.getStatus().name().equalsIgnoreCase(status))
+                .filter(i -> idType == null || idType.isBlank()
+                        || i.getIdType().name().equalsIgnoreCase(idType))
+                .filter(i -> keyword == null || keyword.isBlank()
+                        || contains(i.getName(), keyword)
+                        || contains(i.getMobile(), keyword)
+                        || i.getBindings().stream().anyMatch(b -> contains(b.externalId(), keyword)))
+                .sorted(java.util.Comparator.comparing(Identity::getName,
+                        java.util.Comparator.nullsLast(String::compareTo)))
+                .toList();
+        int from = Math.min((pageNum - 1) * pageSize, filtered.size());
+        int to = Math.min(from + pageSize, filtered.size());
+        return new UserPage(filtered.subList(from, to), filtered.size());
+    }
+
+    private static boolean contains(String value, String keyword) {
+        return value != null && value.contains(keyword.trim());
+    }
+
+    /** 分页结果。 */
+    public record UserPage(List<Identity> rows, long total) {}
 
     public Identity getUser(String identityId) {
         return identityRepository.findById(identityId)
@@ -92,15 +126,31 @@ public class UserApplicationService {
         return identityRepository.save(updated);
     }
 
-    /** 改密码：走凭证聚合的 changePassword，哈希规则不外泄。 */
+    /** 改密码：走凭证聚合的 changePassword，哈希规则不外泄。密码下限走 sys.password.min-length 参数。 */
     @Transactional
     public void changePassword(String identityId, String newPassword) {
+        validatePasswordPolicy(newPassword);
         UserCredential credential = credentialRepository.findByIdentityId(identityId)
                 .orElseThrow(() -> new BizException(404, "该用户未设置本地账号密码"));
         credential.changePassword(newPassword, passwordHasher);
         credentialRepository.save(credential);
         // 改密后撤销该身份旧 token，避免旧会话继续有效
         tokenBlacklist.revokeIdentity(identityId, Duration.ofSeconds(tokenService.getExpireSeconds()));
+    }
+
+    /** 密码策略校验：最小长度走参数表（sys.password.min-length，缺省 6）。 */
+    private void validatePasswordPolicy(String password) {
+        int min = 6;
+        try {
+            String configured = configApplicationService != null
+                    ? configApplicationService.valueOf("sys.password.min-length") : null;
+            if (configured != null) min = Integer.parseInt(configured.trim());
+        } catch (Exception ignored) {
+            // 参数异常时回退默认，不阻断业务
+        }
+        if (password == null || password.length() < min) {
+            throw new BizException(400, "密码至少 " + min + " 位");
+        }
     }
 
     /** 停用用户：禁用身份 + 禁用凭证 + 撤销 token，与离职禁用共用一套即时失效机制。 */

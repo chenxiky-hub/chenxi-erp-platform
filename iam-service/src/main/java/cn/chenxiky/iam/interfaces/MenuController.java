@@ -3,6 +3,7 @@ package cn.chenxiky.iam.interfaces;
 import cn.chenxiky.common.web.result.R;
 import cn.chenxiky.iam.application.MenuApplicationService;
 import cn.chenxiky.iam.domain.model.MenuType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -24,6 +25,7 @@ public class MenuController {
 
     /** 全量菜单树（管理端）。 */
     @GetMapping
+    @PreAuthorize("hasAuthority('PERM_system:menu:edit') or hasAuthority('PERM_system:menu:add') or hasAuthority('ROLE_ADMIN')")
     public R<List<Map<String, Object>>> tree() {
         return R.ok(menuApp.menuTree());
     }
@@ -41,6 +43,7 @@ public class MenuController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('PERM_system:menu:add') or hasAuthority('ROLE_ADMIN')")
     public R<Map<String, Object>> create(@RequestBody Map<String, Object> body) {
         cn.chenxiky.iam.domain.model.Menu menu = menuApp.createMenu(
                 (String) body.get("parentId"),
@@ -56,6 +59,7 @@ public class MenuController {
     }
 
     @PutMapping("/{menuId}")
+    @PreAuthorize("hasAuthority('PERM_system:menu:edit') or hasAuthority('ROLE_ADMIN')")
     public R<Map<String, Object>> update(@PathVariable String menuId,
                                          @RequestBody Map<String, Object> body) {
         cn.chenxiky.iam.domain.model.Menu menu = menuApp.updateMenu(menuId,
@@ -71,6 +75,7 @@ public class MenuController {
     }
 
     @DeleteMapping("/{menuId}")
+    @PreAuthorize("hasAuthority('PERM_system:menu:edit') or hasAuthority('ROLE_ADMIN')")
     public R<Void> delete(@PathVariable String menuId) {
         menuApp.deleteMenu(menuId);
         return R.ok(null);

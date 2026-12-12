@@ -24,13 +24,34 @@ public class DictApplicationService {
         this.dictRepository = dictRepository;
     }
 
+    /** 类型列表（keyword 模糊匹配类型编码/名称）。 */
+    public List<DictType> listTypes(String keyword) {
+        return dictRepository.findAllTypes().stream()
+                .filter(t -> keyword == null || keyword.isBlank()
+                        || t.getDictType().contains(keyword.trim())
+                        || t.getDictName().contains(keyword.trim()))
+                .toList();
+    }
+
+    /** 全量类型（兼容旧调用）。 */
     public List<DictType> listTypes() {
-        return dictRepository.findAllTypes();
+        return listTypes(null);
     }
 
     public DictType getType(String dictType) {
         return dictRepository.findType(dictType)
                 .orElseThrow(() -> new BizException(404, "字典类型不存在：" + dictType));
+    }
+
+    /** 数据项列表（keyword 模糊匹配 label/value，供管理端检索）。 */
+    public List<DictData> listItems(String dictType, String keyword) {
+        DictType type = getType(dictType);
+        return type.getItems().stream()
+                .filter(i -> keyword == null || keyword.isBlank()
+                        || i.getDictLabel().contains(keyword.trim())
+                        || i.getDictValue().contains(keyword.trim()))
+                .sorted(java.util.Comparator.comparingInt(DictData::getOrderNum))
+                .toList();
     }
 
     /** 前端下拉选项：[{label, value, isDefault}]，只返回启用项。 */

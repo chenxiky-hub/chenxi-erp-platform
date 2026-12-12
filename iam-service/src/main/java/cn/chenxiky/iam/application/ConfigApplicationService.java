@@ -18,8 +18,19 @@ public class ConfigApplicationService {
         this.configRepository = configRepository;
     }
 
+    /** 参数列表（keyword 模糊匹配 key/name/value）。 */
+    public List<SysConfig> listConfigs(String keyword) {
+        return configRepository.findAll().stream()
+                .filter(c -> keyword == null || keyword.isBlank()
+                        || c.getConfigKey().contains(keyword.trim())
+                        || c.getConfigName().contains(keyword.trim())
+                        || c.getConfigValue().contains(keyword.trim()))
+                .toList();
+    }
+
+    /** 全量（兼容旧调用）。 */
     public List<SysConfig> listConfigs() {
-        return configRepository.findAll();
+        return listConfigs(null);
     }
 
     /** 按 key 取值（业务代码高频调用，不存在返回 null 而非抛错）。 */
