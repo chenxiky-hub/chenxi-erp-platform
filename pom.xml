@@ -14,6 +14,7 @@
   <modules>
     <module>erp-common</module>
     <module>iam-service</module>
+    <module>procurement-service</module>
     <module>gateway</module>
   </modules>
 

@@ -1,0 +1,24 @@
+# 采购域公共配置。dev = H2 自包含；prod = MySQL chenxi_erp（与 iam 同库分表前缀）。
+server:
+  port: ${SERVER_PORT:18081}
+
+spring:
+  application:
+    name: procurement-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+# 跨域校验：采信 iam 签发的 JWT（同密钥本地验签），复用 PERM_* authority
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+procurement:
+  po:
+    # 收货容差：行项收货数量超出下单数量该比例时告警（人工复核），默认 5%
+    over-receipt-ratio: 0.05

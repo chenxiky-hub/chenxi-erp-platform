@@ -1,0 +1,21 @@
+# 生产环境：MySQL chenxi_erp（与 iam 同库；表前缀 sc_cxky_po_ 做域隔离，
+# Flyway history 表独立，避免与 iam 的迁移序列互相冲突）。
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/chenxi_erp?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    # 采购域独立迁移历史（同库不同域各自演进）
+    table: flyway_procurement_history
+  sql:
+    init:
+      mode: never
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
