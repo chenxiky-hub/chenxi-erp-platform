@@ -18,6 +18,7 @@ public class PoEntity {
     private String createdBy;
     private String approvalId;
     private String sealFileUrl;
+    private java.time.LocalDate promisedDate;
     private String remark;
     private BigDecimal totalAmount;
     private LocalDateTime createdAt;
@@ -41,6 +42,8 @@ public class PoEntity {
     public void setApprovalId(String approvalId) { this.approvalId = approvalId; }
     public String getSealFileUrl() { return sealFileUrl; }
     public void setSealFileUrl(String sealFileUrl) { this.sealFileUrl = sealFileUrl; }
+    public java.time.LocalDate getPromisedDate() { return promisedDate; }
+    public void setPromisedDate(java.time.LocalDate v) { this.promisedDate = v; }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
     public BigDecimal getTotalAmount() { return totalAmount; }

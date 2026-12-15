@@ -79,8 +79,20 @@ public class PoController {
 
     @PostMapping("/{poId}/issue")
     @PreAuthorize("hasAuthority('PERM_procurement:po:issue') or hasAuthority('ROLE_ADMIN')")
-    public R<Map<String, Object>> issue(@PathVariable String poId) {
-        return R.ok(poApp.toView(poApp.issue(poId)));
+    public R<Map<String, Object>> issue(@PathVariable String poId,
+                                        @RequestBody(required = false) Map<String, String> body) {
+        // 电商口径：下推必带承诺交期（断货=断销售）
+        String promisedDate = body == null ? null : body.get("promisedDate");
+        return R.ok(poApp.toView(poApp.issue(poId, promisedDate)));
+    }
+
+    /** 逾期清单（催交数据底座）。 */
+    @GetMapping("/overdue-list")
+    @PreAuthorize("hasAuthority('PERM_procurement:po:list') or hasAuthority('ROLE_ADMIN')")
+    public R<Map<String, Object>> overdueList(
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "20") int pageSize) {
+        return R.ok(poApp.overdueList(pageNum, pageSize));
     }
 
     @PostMapping("/{poId}/seal")
@@ -94,8 +106,11 @@ public class PoController {
     @PreAuthorize("hasAuthority('PERM_procurement:po:receive') or hasAuthority('ROLE_ADMIN')")
     public R<Map<String, Object>> receive(@PathVariable String poId,
                                           @RequestBody Map<String, Object> body) {
+        // 质检收货：qty=到货数，rejectedQty=不良数（可选，默认 0）
         BigDecimal qty = body.get("qty") == null ? null : new BigDecimal(String.valueOf(body.get("qty")));
-        return R.ok(poApp.toView(poApp.receive(poId, (String) body.get("lineId"), qty)));
+        BigDecimal rejected = body.get("rejectedQty") == null ? null
+                : new BigDecimal(String.valueOf(body.get("rejectedQty")));
+        return R.ok(poApp.toView(poApp.receiveWithQc(poId, (String) body.get("lineId"), qty, rejected)));
     }
 
     @PostMapping("/{poId}/settle")

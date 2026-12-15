@@ -30,7 +30,8 @@ class PurchaseOrderTest {
     void issue_withoutApproval_isRejected() {
         PurchaseOrder po = newPo();
         po.submit();
-        IllegalStateException ex = assertThrows(IllegalStateException.class, po::issue);
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> po.issue(java.time.LocalDate.now().plusDays(7)));
         assertTrue(ex.getMessage().contains("下推"), ex.getMessage());
         assertEquals(PoStatus.SUBMITTED, po.getStatus());
     }
@@ -40,7 +41,7 @@ class PurchaseOrderTest {
         PurchaseOrder po = newPo();
         po.submit();
         po.approve("APPR-1");
-        po.issue();
+        po.issue(java.time.LocalDate.now().plusDays(7));
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> po.receive("l-1", bd("10")));
         assertTrue(ex.getMessage().contains("收货"), ex.getMessage());
@@ -51,7 +52,7 @@ class PurchaseOrderTest {
         PurchaseOrder po = newPo();
         po.submit();
         po.approve("APPR-1");
-        po.issue();
+        po.issue(java.time.LocalDate.now().plusDays(7));
         po.seal("https://files/seal-1.pdf");
         // SKU-A 下单 100，容差 5% → 上限 105；收到 105 后再收 1 应被拒
         po.receive("l-1", bd("105"));
@@ -65,7 +66,7 @@ class PurchaseOrderTest {
         PurchaseOrder po = newPo();
         po.submit();
         po.approve("APPR-1");
-        po.issue();
+        po.issue(java.time.LocalDate.now().plusDays(7));
         po.seal("https://files/seal-1.pdf");
         po.receive("l-1", bd("105"));      // 100 × 1.05 = 105 顶格
         assertEquals(bd("105"), po.getLines().get(0).getReceivedQty());
@@ -76,7 +77,7 @@ class PurchaseOrderTest {
         PurchaseOrder po = newPo();
         po.submit();
         po.approve("APPR-1");
-        po.issue();
+        po.issue(java.time.LocalDate.now().plusDays(7));
         po.seal("https://files/seal-1.pdf");
 
         po.receive("l-1", bd("100"));
@@ -94,7 +95,7 @@ class PurchaseOrderTest {
         PurchaseOrder po = newPo();
         po.submit();
         po.approve("APPR-1");
-        po.issue();
+        po.issue(java.time.LocalDate.now().plusDays(7));
         po.seal("https://files/seal-1.pdf");
         assertThrows(IllegalStateException.class, po::settle); // PARTIAL 不可结算
         po.receive("l-1", bd("100"));
@@ -128,6 +129,63 @@ class PurchaseOrderTest {
         po.reject("APPR-2");
         assertEquals(PoStatus.REJECTED, po.getStatus());
         assertTrue(po.getStatus().isTerminal());
+    }
+
+    // ===== 电商场景（v2）=====
+
+    @Test
+    void issue_withoutPromisedDate_isRejected() {
+        PurchaseOrder po = newPo();
+        po.submit();
+        po.approve("APPR-1");
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> po.issue(null));
+        assertTrue(ex.getMessage().contains("交期"), ex.getMessage());
+    }
+
+    @Test
+    void overdue_detection() {
+        PurchaseOrder po = newPo();
+        po.submit();
+        po.approve("APPR-1");
+        po.issue(java.time.LocalDate.now().minusDays(3));  // 交期已过 3 天
+        po.seal("https://files/s.pdf");
+        assertTrue(po.isOverdue(java.time.LocalDate.now()));
+        assertEquals(3, po.overdueDays(java.time.LocalDate.now()));
+        // 收齐后不再逾期
+        po.receive("l-1", bd("100"));
+        po.receive("l-2", bd("50"));
+        assertFalse(po.isOverdue(java.time.LocalDate.now()));
+    }
+
+    @Test
+    void qcReceive_splitsGoodAndRejected() {
+        PurchaseOrder po = newPo();
+        po.submit();
+        po.approve("APPR-1");
+        po.issue(java.time.LocalDate.now().plusDays(7));
+        po.seal("https://files/s.pdf");
+        // 到货 100，质检不良 10 → 良品 90 入库，10 记不良
+        po.receiveWithQc("l-1", bd("100"), bd("10"));
+        assertEquals(bd("90"), po.getLines().get(0).getReceivedQty());
+        assertEquals(bd("10"), po.getLines().get(0).getRejectedQty());
+        assertEquals(PoStatus.PARTIAL, po.getStatus());
+        // 不良补货再收 10 → 行收齐
+        po.receive("l-1", bd("10"));
+        assertEquals(PoStatus.PARTIAL, po.getStatus()); // l-2 未收
+        po.receive("l-2", bd("50"));
+        assertEquals(PoStatus.RECEIVED, po.getStatus());
+    }
+
+    @Test
+    void qcReceive_rejectedExceedsArrived_isRejected() {
+        PurchaseOrder po = newPo();
+        po.submit();
+        po.approve("APPR-1");
+        po.issue(java.time.LocalDate.now().plusDays(7));
+        po.seal("https://files/s.pdf");
+        assertThrows(IllegalArgumentException.class,
+                () -> po.receiveWithQc("l-1", bd("10"), bd("11")));
     }
 
     private static BigDecimal bd(String v) { return new BigDecimal(v); }

@@ -145,6 +145,7 @@ public class PurchaseOrderRepositoryImpl implements PurchaseOrderRepository {
         e.setCreatedBy(po.getCreatedBy());
         e.setApprovalId(po.getApprovalId());
         e.setSealFileUrl(po.getSealFileUrl());
+        e.setPromisedDate(po.getPromisedDate());
         e.setRemark(po.getRemark());
         e.setTotalAmount(po.totalAmount());
         return e;
@@ -158,6 +159,7 @@ public class PurchaseOrderRepositoryImpl implements PurchaseOrderRepository {
         e.setQty(line.getQty());
         e.setUnitPrice(line.getUnitPrice());
         e.setReceivedQty(line.getReceivedQty());
+        e.setRejectedQty(line.getRejectedQty());
         e.setRemark(line.getRemark());
         return e;
     }
@@ -168,6 +170,7 @@ public class PurchaseOrderRepositoryImpl implements PurchaseOrderRepository {
         po.loadStatus(PoStatus.of(e.getStatus()));
         po.loadApproval(e.getApprovalId());
         po.loadSealFile(e.getSealFileUrl());
+        po.loadPromisedDate(e.getPromisedDate());
         List<PoLine> lines = lineMapper.selectList(Wrappers.<PoLineEntity>lambdaQuery()
                         .eq(PoLineEntity::getPoId, e.getPoId())
                         .orderByAsc(PoLineEntity::getLineId))
@@ -180,6 +183,7 @@ public class PurchaseOrderRepositoryImpl implements PurchaseOrderRepository {
         PoLine line = new PoLine(e.getLineId(), e.getPoId(), e.getSku(),
                 e.getQty(), e.getUnitPrice(), e.getRemark());
         line.loadReceivedQty(e.getReceivedQty());
+        line.loadRejectedQty(e.getRejectedQty());
         return line;
     }
 

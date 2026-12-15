@@ -15,6 +15,7 @@ public class PoLine {
     private final BigDecimal qty;
     private final BigDecimal unitPrice;
     private BigDecimal receivedQty = BigDecimal.ZERO;
+    private BigDecimal rejectedQty = BigDecimal.ZERO;   // 质检不良累计（退换/冲销待处理）
     private String remark;
 
     public PoLine(String lineId, String poId, String sku, BigDecimal qty,
@@ -47,9 +48,22 @@ public class PoLine {
         return receivedQty.compareTo(qty) >= 0;
     }
 
+    /** 质检不良记录：不良品不推进收货，累计待退换/冲销。 */
+    public void recordRejected(BigDecimal rejectedQty) {
+        if (rejectedQty == null || rejectedQty.signum() <= 0) {
+            throw new IllegalArgumentException("不良数量必须大于 0");
+        }
+        this.rejectedQty = this.rejectedQty.add(rejectedQty);
+    }
+
     /** 行金额。 */
     public BigDecimal amount() {
         return qty.multiply(unitPrice);
+    }
+
+    /** 不良品金额（对账时冲销口径）。 */
+    public BigDecimal rejectedAmount() {
+        return rejectedQty.multiply(unitPrice);
     }
 
     public String getLineId() { return lineId; }
@@ -58,10 +72,15 @@ public class PoLine {
     public BigDecimal getQty() { return qty; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public BigDecimal getReceivedQty() { return receivedQty; }
+    public BigDecimal getRejectedQty() { return rejectedQty; }
     public String getRemark() { return remark; }
 
     /** 仓储重建用。 */
     public void loadReceivedQty(BigDecimal received) {
         this.receivedQty = received == null ? BigDecimal.ZERO : received;
+    }
+
+    public void loadRejectedQty(BigDecimal rejected) {
+        this.rejectedQty = rejected == null ? BigDecimal.ZERO : rejected;
     }
 }

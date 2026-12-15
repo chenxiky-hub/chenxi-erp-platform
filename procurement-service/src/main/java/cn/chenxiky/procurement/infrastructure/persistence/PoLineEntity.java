@@ -15,6 +15,7 @@ public class PoLineEntity {
     private BigDecimal qty;
     private BigDecimal unitPrice;
     private BigDecimal receivedQty;
+    private BigDecimal rejectedQty;
     private String remark;
 
     public PoLineEntity() {}
@@ -31,6 +32,8 @@ public class PoLineEntity {
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
     public BigDecimal getReceivedQty() { return receivedQty; }
     public void setReceivedQty(BigDecimal receivedQty) { this.receivedQty = receivedQty; }
+    public BigDecimal getRejectedQty() { return rejectedQty; }
+    public void setRejectedQty(BigDecimal v) { this.rejectedQty = v; }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
 }

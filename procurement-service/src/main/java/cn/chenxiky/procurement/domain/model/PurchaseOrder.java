@@ -9,6 +9,7 @@ import cn.chenxiky.procurement.domain.event.PoSealedEvent;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -17,6 +18,11 @@ import java.util.List;
  *
  * <p>聚合边界：PO 头 + 行项；审批记录是关联实体（追加式，不修改）。
  * 状态机守卫见 {@link PoStatus}。
+ *
+ * <p>电商采购增强（v2）：
+ * - 交期管理：下推必填承诺交期（断货=断销售，交期是电商采购的命根子）
+ * - 质检收货：receive 带到货/不良拆分，不良品进 rejectedQty 不推进收货
+ * - 逾期判定：isOverdue() 供每日扫描（催交 Agent 数据底座）
  */
 public class PurchaseOrder extends AggregateRoot<String> {
 
@@ -29,6 +35,7 @@ public class PurchaseOrder extends AggregateRoot<String> {
     private String approvalId;            // 审批单号（APPROVED 后填）
     private String sealFileUrl;           // 盖章回传文件
     private String remark;
+    private LocalDate promisedDate;       // 承诺交期（下推必填）
     private final List<PoLine> lines = new ArrayList<>();
     /** 超收容差（比例），由应用层从配置注入。 */
     private final BigDecimal overReceiptRatio;
@@ -89,9 +96,13 @@ public class PurchaseOrder extends AggregateRoot<String> {
         this.status = PoStatus.REJECTED;
     }
 
-    /** 下推供应商（PO 发出）。发布 PoIssuedEvent → 库存域可算在途。 */
-    public void issue() {
+    /** 下推供应商（PO 发出）。电商口径：必须带承诺交期。发布 PoIssuedEvent → 库存域可算在途。 */
+    public void issue(LocalDate promisedDate) {
         if (status != PoStatus.APPROVED) throw notAllowed("下推", PoStatus.APPROVED);
+        if (promisedDate == null) {
+            throw new IllegalArgumentException("下推必须带承诺交期（电商断货=断销售）");
+        }
+        this.promisedDate = promisedDate;
         this.status = PoStatus.ISSUED;
         registerEvent(new PoIssuedEvent(DomainEvent.meta(), poId, poNo, supplierId,
                 totalAmount().toPlainString(), currency, Instant.now()));
@@ -106,6 +117,37 @@ public class PurchaseOrder extends AggregateRoot<String> {
         this.sealFileUrl = sealFileUrl;
         this.status = PoStatus.SEALED;
         registerEvent(new PoSealedEvent(DomainEvent.meta(), poId, poNo, supplierId, Instant.now()));
+    }
+
+    /**
+     * 质检收货（电商口径：来料质检拆良品/不良品）。
+     *
+     * @param arrivedQty   本次到货数量
+     * @param rejectedQty  本次质检不良数量（退换货待处理，不推进收货）
+     */
+    public void receiveWithQc(String lineId, BigDecimal arrivedQty, BigDecimal rejectedQty) {
+        if (status != PoStatus.SEALED && status != PoStatus.PARTIAL) {
+            throw notAllowed("收货", PoStatus.SEALED);
+        }
+        if (rejectedQty == null || rejectedQty.signum() < 0) rejectedQty = BigDecimal.ZERO;
+        if (arrivedQty == null || arrivedQty.signum() <= 0) {
+            throw new IllegalArgumentException("到货数量必须大于 0");
+        }
+        if (rejectedQty.compareTo(arrivedQty) > 0) {
+            throw new IllegalArgumentException("不良数量不能超过到货数量");
+        }
+        PoLine line = lines.stream()
+                .filter(l -> l.getLineId().equals(lineId))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("行项不存在：" + lineId));
+        // 良品入库推进（不良的不进 receivedQty，等退换补货或冲销）
+        BigDecimal goodQty = arrivedQty.subtract(rejectedQty);
+        if (goodQty.signum() > 0) {
+            receive(lineId, goodQty);
+        }
+        if (rejectedQty.signum() > 0) {
+            line.recordRejected(rejectedQty);
+        }
     }
 
     /**
@@ -144,6 +186,22 @@ public class PurchaseOrder extends AggregateRoot<String> {
         this.status = PoStatus.SETTLED;
     }
 
+    /**
+     * 逾期判定（催交 Agent 数据底座）：
+     * 已下推但未收齐（ISSUED/SEALED/PARTIAL）且承诺交期已过 = 逾期。
+     */
+    public boolean isOverdue(LocalDate today) {
+        if (status != PoStatus.ISSUED && status != PoStatus.SEALED && status != PoStatus.PARTIAL) {
+            return false;
+        }
+        return promisedDate != null && promisedDate.isBefore(today);
+    }
+
+    /** 逾期天数（未逾期返回 0）。 */
+    public long overdueDays(LocalDate today) {
+        return isOverdue(today) ? java.time.temporal.ChronoUnit.DAYS.between(promisedDate, today) : 0;
+    }
+
     // ===== 查询 =====
 
     public BigDecimal totalAmount() {
@@ -165,6 +223,7 @@ public class PurchaseOrder extends AggregateRoot<String> {
     public String getApprovalId() { return approvalId; }
     public String getSealFileUrl() { return sealFileUrl; }
     public String getRemark() { return remark; }
+    public LocalDate getPromisedDate() { return promisedDate; }
     public List<PoLine> getLines() { return List.copyOf(lines); }
     public BigDecimal getOverReceiptRatio() { return overReceiptRatio; }
 
@@ -173,6 +232,7 @@ public class PurchaseOrder extends AggregateRoot<String> {
     public void loadStatus(PoStatus s) { this.status = s; }
     public void loadApproval(String approvalId) { this.approvalId = approvalId; }
     public void loadSealFile(String url) { this.sealFileUrl = url; }
+    public void loadPromisedDate(LocalDate d) { this.promisedDate = d; }
 
     // ===== 内部守卫 =====
 

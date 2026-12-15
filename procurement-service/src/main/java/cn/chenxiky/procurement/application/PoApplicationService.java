@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
@@ -110,14 +111,47 @@ public class PoApplicationService {
     }
 
     @Transactional
-    public PurchaseOrder issue(String poId) {
+    public PurchaseOrder issue(String poId, String promisedDate) {
         PurchaseOrder po = get(poId);
+        LocalDate pd = null;
+        if (promisedDate != null && !promisedDate.isBlank()) {
+            try {
+                pd = LocalDate.parse(promisedDate);
+            } catch (Exception e) {
+                throw new BizException(400, "交期格式不正确（YYYY-MM-DD）：" + promisedDate);
+            }
+        }
         try {
-            po.issue();
-        } catch (IllegalStateException e) {
+            po.issue(pd);
+        } catch (IllegalStateException | IllegalArgumentException e) {
             throw new BizException(409, e.getMessage());
         }
         return repository.save(po);
+    }
+
+    /** 逾期清单（催交 Agent 数据底座）：已下推未收齐且交期已过。 */
+    public Map<String, Object> overdueList(int pageNum, int pageSize) {
+        int size = Math.min(Math.max(1, pageSize), 100);
+        int num = Math.max(1, pageNum);
+        LocalDate today = LocalDate.now();
+        // 全量取 ISSUED/SEALED/PARTIAL 再过滤逾期（量小可接受；量大后续换 SQL 条件）
+        List<PurchaseOrder> overdue = new java.util.ArrayList<>();
+        for (String st : List.of("ISSUED", "SEALED", "PARTIAL")) {
+            repository.findPage(0, 1000, null, st, null).stream()
+                    .filter(po -> po.isOverdue(today))
+                    .forEach(overdue::add);
+        }
+        long total = overdue.size();
+        List<Map<String, Object>> rows = overdue.stream()
+                .skip((long) (num - 1) * size)
+                .limit(size)
+                .map(po -> {
+                    Map<String, Object> v = new java.util.LinkedHashMap<>(toView(po));
+                    v.put("overdueDays", po.overdueDays(today));
+                    return v;
+                })
+                .toList();
+        return Map.of("rows", rows, "total", total, "pageNum", num, "pageSize", size);
     }
 
     @Transactional
@@ -133,9 +167,15 @@ public class PoApplicationService {
 
     @Transactional
     public PurchaseOrder receive(String poId, String lineId, BigDecimal qty) {
+        return receiveWithQc(poId, lineId, qty, null);
+    }
+
+    /** 质检收货（电商口径）：到货数 + 不良数，不良不推进收货。 */
+    @Transactional
+    public PurchaseOrder receiveWithQc(String poId, String lineId, BigDecimal arrivedQty, BigDecimal rejectedQty) {
         PurchaseOrder po = get(poId);
         try {
-            po.receive(lineId, qty);
+            po.receiveWithQc(lineId, arrivedQty, rejectedQty);
         } catch (IllegalStateException | IllegalArgumentException e) {
             throw new BizException(409, e.getMessage());
         }
@@ -183,6 +223,8 @@ public class PoApplicationService {
         view.put("receivedAmount", po.totalReceivedAmount().toPlainString());
         view.put("approvalId", po.getApprovalId() == null ? "" : po.getApprovalId());
         view.put("sealFileUrl", po.getSealFileUrl() == null ? "" : po.getSealFileUrl());
+        view.put("promisedDate", po.getPromisedDate() == null ? "" : po.getPromisedDate().toString());
+        view.put("overdue", po.isOverdue(LocalDate.now()));
         view.put("remark", po.getRemark() == null ? "" : po.getRemark());
         view.put("lines", po.getLines().stream().map(l -> {
             Map<String, Object> lv = new java.util.LinkedHashMap<>();
@@ -192,6 +234,7 @@ public class PoApplicationService {
             lv.put("unitPrice", l.getUnitPrice().toPlainString());
             lv.put("amount", l.amount().toPlainString());
             lv.put("receivedQty", l.getReceivedQty().toPlainString());
+            lv.put("rejectedQty", l.getRejectedQty().toPlainString());
             lv.put("remark", l.getRemark() == null ? "" : l.getRemark());
             return lv;
         }).toList());
