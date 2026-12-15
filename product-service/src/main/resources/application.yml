@@ -1,0 +1,14 @@
+# 商品域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+server:
+  port: ${SERVER_PORT:18082}
+
+spring:
+  application:
+    name: product-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
