@@ -28,7 +28,8 @@ class RequisitionTest {
     @Test
     void groupBySupplier_mergesSameSupplier() {
         Requisition req = newReq();
-        req.confirm();
+        req.submit();
+        req.approve();
         Map<String, java.util.List<ReqLine>> groups = req.groupBySupplier();
         assertEquals(2, groups.size(), "三个行两个供应商 → 两组（拆单）");
         assertEquals(2, groups.get("id-sup-a").size(), "同供应商两行合并");
@@ -36,15 +37,19 @@ class RequisitionTest {
     }
 
     @Test
-    void group_requiresConfirmed() {
+    void group_requiresApproved() {
         Requisition req = newReq();  // DRAFT
+        assertThrows(IllegalStateException.class, req::groupBySupplier);
+        req.submit();
+        // SUBMITTED 也不行（需审批）
         assertThrows(IllegalStateException.class, req::groupBySupplier);
     }
 
     @Test
     void convert_cannotExceedDemand() {
         Requisition req = newReq();
-        req.confirm();
+        req.submit();
+        req.approve();
         // SKU-A 需求 100，转 110 应被拒
         assertThrows(IllegalStateException.class, () -> req.markConverted("r1", bd("110")));
     }
@@ -52,7 +57,8 @@ class RequisitionTest {
     @Test
     void allConverted_movesToTerminalAndEmits() {
         Requisition req = newReq();
-        req.confirm();
+        req.submit();
+        req.approve();
         assertFalse(req.markConverted("r1", bd("100")));
         assertFalse(req.markConverted("r2", bd("50")));
         assertTrue(req.markConverted("r3", bd("80")));
@@ -63,10 +69,30 @@ class RequisitionTest {
     }
 
     @Test
-    void confirm_requiresLines() {
+    void submit_requiresLines() {
         Requisition empty = new Requisition("req-x", "REQ-20261216-0002",
                 "MANUAL", "id-user", null);
-        assertThrows(IllegalStateException.class, empty::confirm);
+        assertThrows(IllegalStateException.class, empty::submit);
+    }
+
+    @Test
+    void approvalFlow_submitApproveReject() {
+        Requisition req = newReq();
+        req.submit();
+        assertEquals(RequisitionStatus.SUBMITTED, req.getStatus());
+        req.approve();
+        assertEquals(RequisitionStatus.APPROVED, req.getStatus());
+        // APPROVED 不可重复审批
+        assertThrows(IllegalStateException.class, req::approve);
+    }
+
+    @Test
+    void reject_isTerminal() {
+        Requisition req = newReq();
+        req.submit();
+        req.reject();
+        assertEquals(RequisitionStatus.REJECTED, req.getStatus());
+        assertTrue(req.getStatus().isTerminal());
     }
 
     @Test

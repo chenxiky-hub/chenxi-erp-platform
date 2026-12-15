@@ -12,11 +12,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Requisition 备货需求聚合根：电商采购的源头单据。
+ * Requisition 备货需求聚合根：电商采购的源头单据（对齐上家链路）。
  *
- * <p>领域定位（对齐设计文档）：消费计划域「补货需求」，按供应商拆单转 PO。
- * 聚合不变式：
- * - 只有 CONFIRMED 状态可转 PO
+ * <p>链路：备货需求 →【提交审批→通过】→ 生成请购单 PR →（跟单确认）
+ * → 下推 PR → PO。聚合不变式：
+ * - 只有 APPROVED 状态可转出请购单
  * - 转出数量不能超过需求量
  * - 全部行转完 → CONVERTED（终态）
  */
@@ -60,20 +60,36 @@ public class Requisition extends AggregateRoot<String> {
         if (loaded != null) this.lines.addAll(loaded);
     }
 
-    /** 确认（敲定补货计划）。发布 RequisitionConfirmedEvent。 */
-    public void confirm() {
+    /** 提交审批（对齐上家：需求必过审批才生成请购单）。 */
+    public void submit() {
         if (status != RequisitionStatus.DRAFT) {
-            throw new IllegalStateException("当前状态 " + status + " 不允许「确认」（需 DRAFT）");
+            throw new IllegalStateException("当前状态 " + status + " 不允许「提交审批」（需 DRAFT）");
         }
-        if (lines.isEmpty()) throw new IllegalStateException("空需求不可确认");
-        this.status = RequisitionStatus.CONFIRMED;
+        if (lines.isEmpty()) throw new IllegalStateException("空需求不可提交审批");
+        this.status = RequisitionStatus.SUBMITTED;
+    }
+
+    /** 审批通过（生成 PR 的前置）。发布 RequisitionConfirmedEvent。 */
+    public void approve() {
+        if (status != RequisitionStatus.SUBMITTED) {
+            throw new IllegalStateException("当前状态 " + status + " 不允许「审批」（需 SUBMITTED）");
+        }
+        this.status = RequisitionStatus.APPROVED;
         registerEvent(new RequisitionConfirmedEvent(DomainEvent.meta(), requisitionId, reqNo,
                 lines.size(), java.time.Instant.now()));
     }
 
+    /** 审批驳回（终态）。 */
+    public void reject() {
+        if (status != RequisitionStatus.SUBMITTED) {
+            throw new IllegalStateException("当前状态 " + status + " 不允许「驳回」（需 SUBMITTED）");
+        }
+        this.status = RequisitionStatus.REJECTED;
+    }
+
     public void cancel() {
         if (status == RequisitionStatus.CONVERTED) {
-            throw new IllegalStateException("已全部转出，不可取消");
+            throw new IllegalStateException("已转出请购单，不可取消");
         }
         this.status = RequisitionStatus.CANCELLED;
     }
@@ -84,8 +100,8 @@ public class Requisition extends AggregateRoot<String> {
      * 全部行转完 → CONVERTED 并发布 RequisitionConvertedEvent。
      */
     public Map<String, List<ReqLine>> groupBySupplier() {
-        if (status != RequisitionStatus.CONFIRMED) {
-            throw new IllegalStateException("只有已确认需求可转 PO，当前：" + status);
+        if (status != RequisitionStatus.APPROVED) {
+            throw new IllegalStateException("只有审批通过的需求可转出，当前：" + status);
         }
         Map<String, List<ReqLine>> groups = new LinkedHashMap<>();
         for (ReqLine line : lines) {
@@ -98,7 +114,7 @@ public class Requisition extends AggregateRoot<String> {
 
     /** PO 创建成功后回调：按行消耗需求量。返回需求是否全部转完。 */
     public boolean markConverted(String lineId, BigDecimal qty) {
-        if (status != RequisitionStatus.CONFIRMED) {
+        if (status != RequisitionStatus.APPROVED) {
             throw new IllegalStateException("当前状态 " + status + " 不可转出");
         }
         ReqLine line = lines.stream()

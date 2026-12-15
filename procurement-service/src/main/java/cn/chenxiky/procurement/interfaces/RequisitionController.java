@@ -2,7 +2,7 @@ package cn.chenxiky.procurement.interfaces;
 
 import cn.chenxiky.common.web.result.R;
 import cn.chenxiky.procurement.application.RequisitionApplicationService;
-import cn.chenxiky.procurement.domain.model.PurchaseOrder;
+import cn.chenxiky.procurement.domain.model.PurchaseRequest;
 import cn.chenxiky.procurement.domain.model.Requisition;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -53,10 +53,22 @@ public class RequisitionController {
         return R.ok(reqApp.toView(req));
     }
 
-    @PostMapping("/{requisitionId}/confirm")
+    @PostMapping("/{requisitionId}/submit")
     @PreAuthorize("hasAuthority('PERM_procurement:po:edit') or hasAuthority('ROLE_ADMIN')")
-    public R<Map<String, Object>> confirm(@PathVariable String requisitionId) {
-        return R.ok(reqApp.toView(reqApp.confirm(requisitionId)));
+    public R<Map<String, Object>> submit(@PathVariable String requisitionId) {
+        return R.ok(reqApp.toView(reqApp.submit(requisitionId)));
+    }
+
+    @PostMapping("/{requisitionId}/approve")
+    @PreAuthorize("hasAuthority('PERM_procurement:po:approve') or hasAuthority('ROLE_ADMIN')")
+    public R<Map<String, Object>> approve(@PathVariable String requisitionId) {
+        return R.ok(reqApp.toView(reqApp.approve(requisitionId)));
+    }
+
+    @PostMapping("/{requisitionId}/reject")
+    @PreAuthorize("hasAuthority('PERM_procurement:po:approve') or hasAuthority('ROLE_ADMIN')")
+    public R<Map<String, Object>> reject(@PathVariable String requisitionId) {
+        return R.ok(reqApp.toView(reqApp.reject(requisitionId)));
     }
 
     @PostMapping("/{requisitionId}/cancel")
@@ -66,29 +78,26 @@ public class RequisitionController {
     }
 
     /**
-     * 转单：按建议供应商拆成多个 PO（草稿，补价后走审批链路）。
-     * 返回 {requisition: 需求终态, pos: 创建的 PO 列表}。
+     * 审批通过后生成请购单 PR（对齐上家链路：需求→审批→PR→跟单确认）。
+     * 返回 {requisition: 需求终态, pr: 生成的请购单}。
      */
-    @PostMapping("/{requisitionId}/convert")
+    @PostMapping("/{requisitionId}/generate-pr")
     @PreAuthorize("hasAuthority('PERM_procurement:po:add') or hasAuthority('ROLE_ADMIN')")
-    public R<Map<String, Object>> convert(@PathVariable String requisitionId,
-                                           @RequestBody(required = false) Map<String, String> body) {
-        String currency = body == null ? "CNY" : body.getOrDefault("currency", "CNY");
-        List<PurchaseOrder> pos = reqApp.convertToPo(requisitionId, currency, currentIdentity());
+    public R<Map<String, Object>> generatePr(@PathVariable String requisitionId) {
+        PurchaseRequest pr = reqApp.generatePr(requisitionId, currentIdentity());
         Requisition req = reqApp.get(requisitionId);
         return R.ok(Map.of(
                 "requisition", reqApp.toView(req),
-                "pos", pos.stream().map(p -> poViewOf(p)).toList()));
+                "pr", prViewOf(pr)));
     }
 
-    private Map<String, Object> poViewOf(PurchaseOrder po) {
-        // 简版视图（完整视图走 PO 接口）
+    private Map<String, Object> prViewOf(PurchaseRequest pr) {
         return Map.of(
-                "poId", po.getPoId(),
-                "poNo", po.getPoNo(),
-                "supplierId", po.getSupplierId(),
-                "lineCount", po.getLines().size(),
-                "status", po.getStatus().name());
+                "prId", pr.getPrId(),
+                "prNo", pr.getPrNo(),
+                "requisitionId", pr.getRequisitionId() == null ? "" : pr.getRequisitionId(),
+                "lineCount", pr.getLines().size(),
+                "status", pr.getStatus().name());
     }
 
     private static String currentIdentity() {

@@ -1,11 +1,11 @@
 package cn.chenxiky.procurement.application;
 
 import cn.chenxiky.common.web.exception.BizException;
-import cn.chenxiky.procurement.domain.model.PoLine;
-import cn.chenxiky.procurement.domain.model.PurchaseOrder;
+import cn.chenxiky.procurement.domain.model.PrLine;
+import cn.chenxiky.procurement.domain.model.PurchaseRequest;
 import cn.chenxiky.procurement.domain.model.ReqLine;
 import cn.chenxiky.procurement.domain.model.Requisition;
-import cn.chenxiky.procurement.domain.repository.PurchaseOrderRepository;
+import cn.chenxiky.procurement.domain.repository.PurchaseRequestRepository;
 import cn.chenxiky.procurement.domain.repository.RequisitionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,16 +31,12 @@ public class RequisitionApplicationService {
     private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private final RequisitionRepository reqRepository;
-    private final PurchaseOrderRepository poRepository;
-    private final BigDecimal overReceiptRatio;
+    private final PurchaseRequestRepository prRepository;
 
     public RequisitionApplicationService(RequisitionRepository reqRepository,
-                                         PurchaseOrderRepository poRepository,
-                                         @org.springframework.beans.factory.annotation.Value(
-                                                 "${procurement.po.over-receipt-ratio:0.05}") BigDecimal overReceiptRatio) {
+                                         PurchaseRequestRepository prRepository) {
         this.reqRepository = reqRepository;
-        this.poRepository = poRepository;
-        this.overReceiptRatio = overReceiptRatio;
+        this.prRepository = prRepository;
     }
 
     // ===== 查询 =====
@@ -86,10 +82,32 @@ public class RequisitionApplicationService {
     }
 
     @Transactional
-    public Requisition confirm(String requisitionId) {
+    public Requisition submit(String requisitionId) {
         Requisition req = get(requisitionId);
         try {
-            req.confirm();
+            req.submit();
+        } catch (IllegalStateException e) {
+            throw new BizException(409, e.getMessage());
+        }
+        return reqRepository.save(req);
+    }
+
+    @Transactional
+    public Requisition approve(String requisitionId) {
+        Requisition req = get(requisitionId);
+        try {
+            req.approve();
+        } catch (IllegalStateException e) {
+            throw new BizException(409, e.getMessage());
+        }
+        return reqRepository.save(req);
+    }
+
+    @Transactional
+    public Requisition reject(String requisitionId) {
+        Requisition req = get(requisitionId);
+        try {
+            req.reject();
         } catch (IllegalStateException e) {
             throw new BizException(409, e.getMessage());
         }
@@ -108,40 +126,35 @@ public class RequisitionApplicationService {
     }
 
     /**
-     * 转单（电商核心）：按建议供应商分组拆成多个 PO（草稿态，价格人工补充后走审批）。
-     * 同供应商的多个 SKU 合成一个 PO；返回创建的 PO 列表。
+     * 审批通过后生成请购单 PR（对齐上家链路：需求→审批→PR）。
+     * 一张需求生成一张 PR（行项带建议供应商，跟单在 PR 上补价/核供应商，
+     * 确认后下推按供应商拆 PO）。返回生成的 PR。
      */
     @Transactional
-    public List<PurchaseOrder> convertToPo(String requisitionId, String currency, String createdBy) {
+    public PurchaseRequest generatePr(String requisitionId, String createdBy) {
         Requisition req = get(requisitionId);
-        Map<String, List<ReqLine>> groups;
-        try {
-            groups = req.groupBySupplier();
-        } catch (IllegalStateException e) {
-            throw new BizException(409, e.getMessage());
+        if (req.getStatus() != cn.chenxiky.procurement.domain.model.RequisitionStatus.APPROVED) {
+            throw new BizException(409, "只有审批通过的需求可生成请购单，当前：" + req.getStatus());
         }
-        if (groups.isEmpty()) {
-            throw new BizException(409, "没有可转的行（全部转完或已取消）");
+        if (prRepository.findPage(0, 1000, null, null).stream()
+                .anyMatch(pr -> requisitionId.equals(pr.getRequisitionId())
+                        && pr.getStatus() != cn.chenxiky.procurement.domain.model.PrStatus.CANCELLED)) {
+            throw new BizException(409, "该需求已生成请购单（不可重复）");
         }
-        List<PurchaseOrder> created = new ArrayList<>();
-        for (Map.Entry<String, List<ReqLine>> entry : groups.entrySet()) {
-            String supplierId = entry.getKey();
-            List<ReqLine> groupLines = entry.getValue();
-            String poId = "po-" + UUID.randomUUID();
-            PurchaseOrder po = new PurchaseOrder(poId, nextPoNo(), supplierId, currency,
-                    createdBy, "由需求 " + req.getReqNo() + " 拆单生成", overReceiptRatio);
-            for (ReqLine rl : groupLines) {
-                // 转单价格：电商场景从供应商报价带出；此处先 0 待人工补价（审批前必改）
-                po.addLine(new PoLine("pl-" + UUID.randomUUID(), poId, rl.getSku(),
-                        rl.getQty().subtract(rl.getConvertedQty()), BigDecimal.ZERO, rl.getRemark()));
-                req.markConverted(rl.getLineId(), rl.getQty().subtract(rl.getConvertedQty()));
+        String prId = "pr-" + UUID.randomUUID();
+        PurchaseRequest pr = new PurchaseRequest(prId, nextPrNo(), requisitionId, createdBy,
+                "由需求 " + req.getReqNo() + " 生成，待跟单确认");
+        for (ReqLine rl : req.getLines()) {
+            BigDecimal pending = rl.getQty().subtract(rl.getConvertedQty());
+            if (pending.signum() > 0) {
+                pr.addLine(new PrLine("prl-" + UUID.randomUUID(), prId, rl.getSku(),
+                        pending, rl.getSupplierId(), rl.getRemark()));
+                req.markConverted(rl.getLineId(), pending);
             }
-            req.recordPoCreated();
-            poRepository.save(po);
-            created.add(po);
         }
-        reqRepository.save(req);
-        return created;
+        prRepository.save(pr);
+        reqRepository.save(req);   // 需求 → CONVERTED
+        return pr;
     }
 
     // ===== 视图 =====
@@ -167,6 +180,11 @@ public class RequisitionApplicationService {
             return lv;
         }).toList());
         return view;
+    }
+
+    private String nextPrNo() {
+        return "PR-" + LocalDate.now().format(NO_FMT) + "-"
+                + String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
     }
 
     private String nextReqNo() {
