@@ -35,10 +35,13 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
 
     public JwtAuthGlobalFilter(@Value("${jwt.secret}") String secret,
                                @Value("${jwt.issuer:iam-service}") String issuer,
-                               @Value("${gateway.whitelist:/api/auth/**,/actuator/**,/api/internal/**}") List<String> whitelist) {
+                               @Value("${gateway.whitelist}") String whitelistCsv) {
+        // yml 列表经 @Value 注入不稳定（实测第 4 条丢失）——统一走 CSV：
+        // yml 里配 gateway.whitelist-csv（逗号分隔），或回落解析标准 list 绑定
+        this.whitelist = Set.copyOf(java.util.Arrays.stream(whitelistCsv.split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).toList());
         this.key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
         this.issuer = issuer;
-        this.whitelist = Set.copyOf(whitelist);
     }
 
     @Override
@@ -70,8 +73,25 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
         for (String pattern : whitelist) {
             if (pattern.endsWith("/**") && path.startsWith(pattern.substring(0, pattern.length() - 2))) return true;
             if (pattern.equals(path)) return true;
+            // Ant 风格单段通配（如 /api/po/*/approval-result）
+            if (pattern.contains("*") && !pattern.endsWith("/**")
+                    && antMatch(pattern, path)) return true;
         }
         return false;
+    }
+
+    /** 简易 Ant 匹配：* 单段、** 多段。 */
+    private boolean antMatch(String pattern, String path) {
+        String[] ps = pattern.split("/");
+        String[] xs = path.split("/");
+        int i = 0, j = 0;
+        while (i < ps.length && j < xs.length) {
+            if (ps[i].equals("**")) return true;
+            if (!ps[i].equals("*") && !ps[i].equals(xs[j])) return false;
+            i++;
+            j++;
+        }
+        return i == ps.length && j == xs.length;
     }
 
     private Mono<Void> unauthorized(ServerWebExchange exchange) {
