@@ -16,6 +16,7 @@
     <module>iam-service</module>
     <module>procurement-service</module>
     <module>product-service</module>
+    <module>approval-service</module>
     <module>gateway</module>
   </modules>
 

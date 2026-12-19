@@ -1,0 +1,25 @@
+# 审批域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+server:
+  port: ${SERVER_PORT:18083}
+
+spring:
+  application:
+    name: approval-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+approval:
+  # 金额分档（电商惯例）：小额免审直达 / 中额单级 / 大额双级
+  # 由 ApprovalTierProperties（@ConfigurationProperties）绑定
+  tiers:
+    - max-amount: 1000
+      chain: []           # 免审
+    - max-amount: 50000
+      chain: [manager]    # 主管一级
+    - max-amount: 999999999
+      chain: [manager, director]  # 主管+总监双级
