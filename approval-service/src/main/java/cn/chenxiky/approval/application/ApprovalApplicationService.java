@@ -2,8 +2,10 @@ package cn.chenxiky.approval.application;
 
 import cn.chenxiky.common.web.exception.BizException;
 import cn.chenxiky.approval.config.ApprovalTierProperties;
+import cn.chenxiky.approval.domain.model.ApprovalFlowConfig;
 import cn.chenxiky.approval.domain.model.ApprovalNode;
 import cn.chenxiky.approval.domain.model.ApprovalTicket;
+import cn.chenxiky.approval.domain.repository.ApprovalFlowConfigRepository;
 import cn.chenxiky.approval.domain.repository.ApprovalTicketRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -32,20 +34,23 @@ import java.util.UUID;
 public class ApprovalApplicationService {
 
     private final ApprovalTicketRepository repository;
+    private final ApprovalFlowConfigRepository flowConfigRepository;
     private final RestClient client = RestClient.create();
     private final String iamBaseUrl;
-    private final List<ApprovalTierProperties.Tier> tiers;
+    private final ApprovalTierProperties tierProperties;
     private final String serviceAccount;
     private final String servicePassword;
 
     public ApprovalApplicationService(ApprovalTicketRepository repository,
+                                      ApprovalFlowConfigRepository flowConfigRepository,
                                       @Value("${iam.base-url:http://localhost:18080}") String iamBaseUrl,
                                       ApprovalTierProperties tierProperties,
                                       @Value("${iam.service-account:13800000000}") String serviceAccount,
                                       @Value("${iam.service-password:123456}") String servicePassword) {
         this.repository = repository;
+        this.flowConfigRepository = flowConfigRepository;
         this.iamBaseUrl = iamBaseUrl;
-        this.tiers = tierProperties.getTiers();
+        this.tierProperties = tierProperties;
         this.serviceAccount = serviceAccount;
         this.servicePassword = servicePassword;
     }
@@ -60,7 +65,8 @@ public class ApprovalApplicationService {
     public Map<String, Object> submit(String bizType, String bizId, String bizNo,
                                        BigDecimal amount, String currency,
                                        String submitterId, String summary) {
-        List<String> chain = resolveChain(amount);
+        // 配置优先级：DB（页面配置，即时生效）> yml（代码默认）
+        List<String> chain = resolveChain(bizType, amount);
         if (chain.isEmpty()) {
             // 免审：不建单（业务方凭 AUTO_APPROVED 直接放行）
             return Map.of("result", "AUTO_APPROVED", "ticketId", "", "chain", List.of());
@@ -79,19 +85,35 @@ public class ApprovalApplicationService {
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("result", "TICKET_CREATED");
         result.put("ticketId", ticket.getTicketId());
+        result.put("ticketNo", nextTicketNo(bizType));
         result.put("chain", chain);
         return result;
     }
 
-    /** 金额分档解析（tiers 按金额升序，首个 maxAmount ≥ amount 的档位生效）。 */
-    private List<String> resolveChain(BigDecimal amount) {
-        if (amount == null) amount = BigDecimal.ZERO;
-        for (ApprovalTierProperties.Tier tier : tiers) {
-            if (amount.compareTo(BigDecimal.valueOf(tier.getMaxAmount())) <= 0) {
-                return tier.getChain();
-            }
+    /** 配置解析：DB 优先（页面配置），回落 yml。 */
+    private List<String> resolveChain(String bizType, BigDecimal amount) {
+        var dbConfig = flowConfigRepository.findByBizType(bizType)
+                .filter(ApprovalFlowConfig::isEnabled);
+        if (dbConfig.isPresent()) {
+            return dbConfig.get().chainOf(amount);
         }
-        return List.of("manager", "director");  // 兜底：超上限走双级
+        return tierProperties.chainOf(bizType, amount);
+    }
+
+    private String prefixOf(String bizType) {
+        var dbConfig = flowConfigRepository.findByBizType(bizType)
+                .filter(ApprovalFlowConfig::isEnabled);
+        if (dbConfig.isPresent()) return dbConfig.get().getTicketPrefix();
+        return tierProperties.prefixOf(bizType);
+    }
+
+    /** 审批号：按业务可配前缀（APPR-PO-xxx / APPR-REQ-xxx…）+ 日期序号。 */
+    private String nextTicketNo(String bizType) {
+        String prefix = prefixOf(bizType);
+        String ymd = java.time.LocalDate.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
+        return prefix + "-" + ymd + String.format("%04d",
+                java.util.concurrent.ThreadLocalRandom.current().nextInt(10000));
     }
 
     // ===== 审批操作 =====
@@ -229,6 +251,53 @@ public class ApprovalApplicationService {
             nv.put("comment", n.getComment() == null ? "" : n.getComment());
             return nv;
         }).toList());
+        return v;
+    }
+
+    // ===== 流程配置管理（页面配置化） =====
+
+    public List<Map<String, Object>> listFlowConfigs() {
+        return flowConfigRepository.findAll().stream().map(this::configView).toList();
+    }
+
+    /** 保存（新增或更新）：页面编辑器提交，即时生效。 */
+    @Transactional
+    public Map<String, Object> saveFlowConfig(String bizType, String bizName, String ticketPrefix,
+                                              List<Map<String, Object>> tiers,
+                                              boolean enabled, String remark, String updatedBy) {
+        List<ApprovalFlowConfig.Tier> parsed = new java.util.ArrayList<>();
+        for (Map<String, Object> t : tiers) {
+            ApprovalFlowConfig.Tier tier = new ApprovalFlowConfig.Tier();
+            tier.maxAmount = new BigDecimal(String.valueOf(t.getOrDefault("maxAmount", "999999999"))).doubleValue();
+            @SuppressWarnings("unchecked")
+            List<String> chain = (List<String>) t.getOrDefault("chain", List.of());
+            tier.chain = new java.util.ArrayList<>(chain);
+            parsed.add(tier);
+        }
+        ApprovalFlowConfig config = flowConfigRepository.findByBizType(bizType)
+                .orElseGet(() -> new ApprovalFlowConfig("afc-" + bizType.toLowerCase(), bizType,
+                        bizName, ticketPrefix, enabled, remark));
+        try {
+            config.update(bizName, ticketPrefix, parsed, enabled, remark, updatedBy);
+        } catch (IllegalArgumentException e) {
+            throw new BizException(400, e.getMessage());
+        }
+        flowConfigRepository.save(config);
+        return configView(config);
+    }
+
+    private Map<String, Object> configView(ApprovalFlowConfig c) {
+        Map<String, Object> v = new LinkedHashMap<String, Object>();
+        v.put("configId", c.getConfigId());
+        v.put("bizType", c.getBizType());
+        v.put("bizName", c.getBizName());
+        v.put("ticketPrefix", c.getTicketPrefix());
+        v.put("enabled", c.isEnabled());
+        v.put("remark", c.getRemark() == null ? "" : c.getRemark());
+        v.put("updatedBy", c.getUpdatedBy() == null ? "" : c.getUpdatedBy());
+        v.put("tiers", c.getTiers().stream().map(t -> Map.<String, Object>of(
+                "maxAmount", t.maxAmount,
+                "chain", t.chain)).toList());
         return v;
     }
 }

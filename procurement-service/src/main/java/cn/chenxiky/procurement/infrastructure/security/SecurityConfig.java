@@ -28,7 +28,12 @@ public class SecurityConfig {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> auth
+                        // /error 放行（controller 异常 forward 不被拦成 401 假象——product 域踩过）
+                        .requestMatchers("/error").permitAll()
+                        // 审批回写端点：服务间内部调用（密钥在 controller 校验）
+                        .requestMatchers("/api/po/*/approval-result").permitAll()
+                        .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> {
                             res.setStatus(401);

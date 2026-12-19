@@ -61,6 +61,28 @@ public class PoController {
         return R.ok(poApp.toView(poApp.submit(poId)));
     }
 
+    /**
+     * 审批回写端点（审批域终态消费入口）。
+     * 调用方是审批域事件投递器（服务间），无用户 token——
+     * 认证方式：内部密钥头 X-Internal-Token（两域同配 internal.token）。
+     * 安全口径：密钥不对 401；密钥对则放行（内网边界内信任）。
+     */
+    @PostMapping("/{poId}/approval-result")
+    public R<Map<String, Object>> approvalResult(@PathVariable String poId,
+                                                 @RequestBody Map<String, Object> body,
+                                                 @RequestHeader(value = "X-Internal-Token", required = false) String internalToken) {
+        if (internalToken == null || !internalToken.equals(internalSecret)) {
+            return cn.chenxiky.common.web.result.R.fail(401, "内部调用未授权");
+        }
+        boolean approved = Boolean.parseBoolean(String.valueOf(body.getOrDefault("approved", "true")));
+        String reason = body.get("reason") == null ? null : String.valueOf(body.get("reason"));
+        return R.ok(poApp.toView(poApp.onApprovalFinished(poId, approved, reason)));
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${internal.token:cxky-internal-2026}")
+    private String internalSecret;
+
+    /** 兼容保留：人工直接审批（内嵌口径，与审批流并行——小额场景）。 */
     @PostMapping("/{poId}/approve")
     @PreAuthorize("hasAuthority('PERM_procurement:po:approve') or hasAuthority('ROLE_ADMIN')")
     public R<Map<String, Object>> approve(@PathVariable String poId,

@@ -13,13 +13,43 @@ jwt:
   expire-seconds: 3600
   issuer: ${JWT_ISSUER:iam-service}
 
+iam:
+  base-url: ${IAM_BASE_URL:http://localhost:18080}
+  service-account: ${IAM_SERVICE_ACCOUNT:13800000000}
+  service-password: ${IAM_SERVICE_PASSWORD:123456}
+
+# 审批配置——业务路由表（不同业务不同审批链 + 审批号前缀，全部可配）
 approval:
-  # 金额分档（电商惯例）：小额免审直达 / 中额单级 / 大额双级
-  # 由 ApprovalTierProperties（@ConfigurationProperties）绑定
+  ticket-prefix: APPR                       # 全局默认前缀
+  # 全局兜底分档（业务未配置时用）
   tiers:
     - max-amount: 1000
-      chain: []           # 免审
+      chain: []                             # 免审
     - max-amount: 50000
-      chain: [manager]    # 主管一级
+      chain: [manager]                      # 主管一级
     - max-amount: 999999999
-      chain: [manager, director]  # 主管+总监双级
+      chain: [manager, director]            # 主管+总监双级
+  # 业务路由表：bizType → 该业务的分档规则（链与前缀独立）
+  biz:
+    PO:                                     # 采购单：金额分档
+      - max-amount: 2000
+        chain: []
+        ticket-prefix: APPR-PO
+      - max-amount: 30000
+        chain: [manager]
+        ticket-prefix: APPR-PO
+      - max-amount: 999999999
+        chain: [manager, director]
+        ticket-prefix: APPR-PO
+    REQUISITION:                            # 备货需求：计划主管单级（无免审，都要审）
+      - max-amount: 999999999
+        chain: [planner]
+        ticket-prefix: APPR-REQ
+    PAYMENT:                                # 付款：财务主管+总监（金额更敏感，双级起步）
+      - max-amount: 999999999
+        chain: [finance, director]
+        ticket-prefix: APPR-PAY
+    AGENT_ACTION:                           # Agent HITL：操作发起人主管人审
+      - max-amount: 999999999
+        chain: [manager]
+        ticket-prefix: APPR-AGENT

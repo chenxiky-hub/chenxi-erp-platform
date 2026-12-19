@@ -7,6 +7,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -57,6 +58,30 @@ public class ApprovalController {
     @PreAuthorize("hasAuthority('PERM_approval:ticket:submit') or hasAuthority('ROLE_ADMIN')")
     public R<Map<String, Object>> cancel(@PathVariable String ticketId) {
         return R.ok(approvalApp.toView(approvalApp.cancel(ticketId, currentIdentity()), null));
+    }
+
+    // ===== 流程配置管理（页面配置化） =====
+
+    @GetMapping("/flow-configs")
+    @PreAuthorize("hasAuthority('PERM_approval:ticket:act') or hasAuthority('ROLE_ADMIN')")
+    public R<Object> listFlowConfigs() {
+        return R.ok(approvalApp.listFlowConfigs());
+    }
+
+    /** 保存配置（新增或更新）：页面编辑器提交，即时生效（无需重启）。 */
+    @PostMapping("/flow-configs")
+    @PreAuthorize("hasAuthority('PERM_approval:ticket:act') or hasAuthority('ROLE_ADMIN')")
+    @SuppressWarnings("unchecked")
+    public R<Map<String, Object>> saveFlowConfig(@RequestBody Map<String, Object> body) {
+        List<Map<String, Object>> tiers = (List<Map<String, Object>>) body.get("tiers");
+        return R.ok(approvalApp.saveFlowConfig(
+                (String) body.get("bizType"),
+                (String) body.get("bizName"),
+                body.get("ticketPrefix") == null ? "APPR" : String.valueOf(body.get("ticketPrefix")),
+                tiers == null ? List.of() : tiers,
+                Boolean.parseBoolean(String.valueOf(body.getOrDefault("enabled", "true"))),
+                body.get("remark") == null ? null : String.valueOf(body.get("remark")),
+                currentIdentity()));
     }
 
     /** 我的待办。 */

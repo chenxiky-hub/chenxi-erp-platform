@@ -4,6 +4,7 @@ import cn.chenxiky.common.web.exception.BizException;
 import cn.chenxiky.procurement.domain.model.PoLine;
 import cn.chenxiky.procurement.domain.model.PurchaseOrder;
 import cn.chenxiky.procurement.domain.repository.PurchaseOrderRepository;
+import org.springframework.web.client.RestClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +30,50 @@ public class PoApplicationService {
 
     private final PurchaseOrderRepository repository;
     private final BigDecimal overReceiptRatio;
+    private final String approvalBaseUrl;
+    private final RestClient client = RestClient.create();
+    /** 服务账号（调审批域，与审批域调 iam 同模式）。 */
+    private final String serviceAccount;
+    private final String servicePassword;
+    private volatile String serviceToken;
+    private volatile long serviceTokenExpireAt = 0;
 
     public PoApplicationService(PurchaseOrderRepository repository,
-                                @Value("${procurement.po.over-receipt-ratio:0.05}") BigDecimal overReceiptRatio) {
+                                @Value("${procurement.po.over-receipt-ratio:0.05}") BigDecimal overReceiptRatio,
+                                @Value("${approval.base-url:http://localhost:18083}") String approvalBaseUrl,
+                                @Value("${approval.service-account:13800000000}") String serviceAccount,
+                                @Value("${approval.service-password:123456}") String servicePassword) {
         this.repository = repository;
         this.overReceiptRatio = overReceiptRatio;
+        this.approvalBaseUrl = approvalBaseUrl;
+        this.serviceAccount = serviceAccount;
+        this.servicePassword = servicePassword;
+    }
+
+    /** 审批域服务 token（缓存 50min）。 */
+    @SuppressWarnings("unchecked")
+    private String approvalToken() {
+        long now = System.currentTimeMillis();
+        if (serviceToken != null && now < serviceTokenExpireAt) return serviceToken;
+        try {
+            // 审批域的 JWT 由 iam 签发（同密钥），服务账号直接在 iam 登录
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("username", serviceAccount);
+            body.put("password", servicePassword);
+            Map<String, Object> resp = client.post()
+                    .uri("http://localhost:18080/api/auth/login/password")
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(Map.class);
+            if (resp != null && Integer.valueOf(0).equals(resp.get("code"))) {
+                Map<String, Object> data = (Map<String, Object>) resp.get("data");
+                serviceToken = (String) data.get("token");
+                serviceTokenExpireAt = now + 50 * 60 * 1000L;
+                return serviceToken;
+            }
+        } catch (Exception ignored) { }
+        return null;
     }
 
     // ===== 查询 =====
@@ -77,6 +117,11 @@ public class PoApplicationService {
         return repository.save(po);
     }
 
+    /**
+     * 提交审批（接入公共审批流）：
+     * 按金额分档路由——免审直接 APPROVED；否则创建审批单，PO 停在 SUBMITTED
+     * 等审批域回写（onApprovalFinished）推进。
+     */
     @Transactional
     public PurchaseOrder submit(String poId) {
         PurchaseOrder po = get(poId);
@@ -84,6 +129,62 @@ public class PoApplicationService {
             po.submit();
         } catch (IllegalStateException e) {
             throw new BizException(409, e.getMessage());
+        }
+        // 调审批域提交（金额分档）
+        Map<String, Object> result = submitToApproval(po);
+        repository.save(po);
+        if ("AUTO_APPROVED".equals(result.get("result"))) {
+            // 免审：直接推进 APPROVED（审批留痕在审批域侧无单，业务侧直接放行）
+            po.approve("AUTO");
+            return repository.save(po);
+        }
+        return po;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> submitToApproval(PurchaseOrder po) {
+        try {
+            String token = approvalToken();
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("bizType", "PO");
+            body.put("bizId", po.getPoId());
+            body.put("bizNo", po.getPoNo());
+            body.put("amount", po.totalAmount());
+            body.put("currency", po.getCurrency());
+            body.put("summary", "采购单 " + po.getPoNo() + "（" + po.getLines().size() + " 行）");
+            Map<String, Object> resp = client.post()
+                    .uri(approvalBaseUrl + "/api/approval/submit")
+                    .headers(h -> { if (token != null) h.setBearerAuth(token); })
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(Map.class);
+            if (resp != null && Integer.valueOf(0).equals(resp.get("code"))) {
+                return (Map<String, Object>) resp.get("data");
+            }
+            throw new BizException(503, "审批域提交失败：" + (resp == null ? "无响应" : resp.get("message")));
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BizException(503, "审批域不可达：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 审批回写（审批域终态事件消费入口）：
+     * approved → PO 推进 APPROVED；rejected → PO 驳回终态。
+     */
+    @Transactional
+    public PurchaseOrder onApprovalFinished(String poId, boolean approved, String reason) {
+        PurchaseOrder po = get(poId);
+        if (po.getStatus() != cn.chenxiky.procurement.domain.model.PoStatus.SUBMITTED) {
+            // 幂等：已处理过的回写忽略
+            return po;
+        }
+        if (approved) {
+            po.approve("APPROVAL-TICKET");
+        } else {
+            po.reject("APPROVAL-TICKET:" + (reason == null ? "" : reason));
         }
         return repository.save(po);
     }
