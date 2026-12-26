@@ -42,6 +42,13 @@ spring:
             - Path=/api/planning/**
           filters:
             - StripPrefix=0
+        # 交易域（18086）
+        - id: order-service
+          uri: ${ORDER_SERVICE_URI:http://localhost:18086}
+          predicates:
+            - Path=/api/order/**
+          filters:
+            - StripPrefix=0
         # 身份域（18080）：兜底
         - id: iam-service
           uri: ${IAM_SERVICE_URI:http://localhost:18080}

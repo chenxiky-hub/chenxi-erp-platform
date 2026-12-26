@@ -1,0 +1,15 @@
+# 交易域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+# 交易域：多平台订单接入 + scOrderNo 统一主表 + 清洗 + 状态机。
+server:
+  port: ${SERVER_PORT:18086}
+
+spring:
+  application:
+    name: order-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
