@@ -28,6 +28,13 @@ spring:
             - Path=/api/approval/**
           filters:
             - StripPrefix=0
+        # 库存域（18084）
+        - id: inventory-service
+          uri: ${INVENTORY_SERVICE_URI:http://localhost:18084}
+          predicates:
+            - Path=/api/inventory/**
+          filters:
+            - StripPrefix=0
         # 身份域（18080）：兜底
         - id: iam-service
           uri: ${IAM_SERVICE_URI:http://localhost:18080}

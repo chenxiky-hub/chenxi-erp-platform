@@ -17,6 +17,7 @@
     <module>procurement-service</module>
     <module>product-service</module>
     <module>approval-service</module>
+    <module>inventory-service</module>
     <module>gateway</module>
   </modules>
 

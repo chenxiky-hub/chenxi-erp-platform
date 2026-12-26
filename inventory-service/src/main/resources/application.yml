@@ -1,0 +1,19 @@
+# 库存域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+# 库存唯一主权：四口径（可用/在途/占用/锁定）只在本域定义与变更。
+server:
+  port: ${SERVER_PORT:18084}
+
+spring:
+  application:
+    name: inventory-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+inventory:
+  # 库存扣减/占用幂等记录保留天数（防重放窗口）
+  idempotency-ttl-days: 7
