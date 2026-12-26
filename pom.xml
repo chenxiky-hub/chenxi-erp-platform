@@ -20,6 +20,7 @@
     <module>inventory-service</module>
     <module>planning-service</module>
     <module>order-service</module>
+    <module>fulfillment-service</module>
     <module>gateway</module>
   </modules>
 

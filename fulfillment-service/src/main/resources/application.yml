@@ -1,0 +1,19 @@
+# 履约域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+# 履约域：订单已支付 → 占用库存 → 出库单 → 拣货标发 → 已出库（trackingNo 衔接物流域）。
+server:
+  port: ${SERVER_PORT:18087}
+
+spring:
+  application:
+    name: fulfillment-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+# 库存域（占用/释放/出库接口）
+inventory:
+  base-url: ${INVENTORY_BASE_URL:http://localhost:18084}
