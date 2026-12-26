@@ -35,6 +35,13 @@ spring:
             - Path=/api/inventory/**
           filters:
             - StripPrefix=0
+        # 计划域（18085）
+        - id: planning-service
+          uri: ${PLANNING_SERVICE_URI:http://localhost:18085}
+          predicates:
+            - Path=/api/planning/**
+          filters:
+            - StripPrefix=0
         # 身份域（18080）：兜底
         - id: iam-service
           uri: ${IAM_SERVICE_URI:http://localhost:18080}
@@ -52,7 +59,7 @@ gateway:
   # 白名单：登录、健康检查、内部演示接口（生产应收紧 /api/internal/**）
   # 审批回写端点：密钥在域内校验（X-Internal-Token），网关只放行路径
   # CSV 形式（@Value List 注入不稳——实测丢条目，见 2026-12-20 踩坑）
-  whitelist: /api/auth/**,/actuator/**,/api/internal/**,/api/po/*/approval-result
+  whitelist: /api/auth/**,/actuator/**,/api/internal/**,/api/po/*/approval-result,/api/planning/req/*/approval-result,/api/planning/req/*/converted
   cors:
     allowed-origin: ${CORS_ORIGIN:http://localhost:5174}
   rate-limit:

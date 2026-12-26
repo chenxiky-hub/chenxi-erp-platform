@@ -1,0 +1,25 @@
+# 计划域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+# 计划域：决定"该备多少货、什么时候下单"——需求预测 + z 值补货 + OTB 卡控。
+server:
+  port: ${SERVER_PORT:18085}
+
+spring:
+  application:
+    name: planning-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+# 审批域接入（备货需求单走 REQUISITION 审批链：计划主管单级）
+approval:
+  base-url: ${APPROVAL_BASE_URL:http://localhost:18083}
+  service-account: ${IAM_SERVICE_ACCOUNT:13800000000}
+  service-password: ${IAM_SERVICE_PASSWORD:123456}
+
+# 库存域（拉水位）
+inventory:
+  base-url: ${INVENTORY_BASE_URL:http://localhost:18084}
