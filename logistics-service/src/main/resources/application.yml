@@ -1,0 +1,20 @@
+# 物流域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+# 物流域：消费履约域已出库（trackingNo）→ 面单 → 轨迹 → 签收；运费三段；异常预警。
+server:
+  port: ${SERVER_PORT:18088}
+
+spring:
+  application:
+    name: logistics-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+# 物流域容差：轨迹超过 N 小时未更新判定停滞异常
+logistics:
+  track:
+    stall-hours: 72
