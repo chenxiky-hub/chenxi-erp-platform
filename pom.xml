@@ -22,6 +22,7 @@
     <module>order-service</module>
     <module>fulfillment-service</module>
     <module>logistics-service</module>
+    <module>finance-service</module>
     <module>gateway</module>
   </modules>
 

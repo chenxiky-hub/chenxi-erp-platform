@@ -1,0 +1,26 @@
+# 财务域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+# 财务域：多平台账单接入 → scOrderNo 三单核对 → 差异归类 → 实际毛利 → 付款。
+server:
+  port: ${SERVER_PORT:18089}
+
+spring:
+  application:
+    name: finance-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+# 交易域 / 物流域（三单核对拉数）
+order:
+  base-url: ${ORDER_BASE_URL:http://localhost:18086}
+logistics:
+  base-url: ${LOGISTICS_BASE_URL:http://localhost:18088}
+
+# 三单核对容差（口径微差不算差异，单位：计价货币最小单位倍数）
+finance:
+  reconcile:
+    tolerance: 0.01

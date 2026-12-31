@@ -63,6 +63,13 @@ spring:
             - Path=/api/logistics/**
           filters:
             - StripPrefix=0
+        # 财务域（18089）
+        - id: finance-service
+          uri: ${FINANCE_SERVICE_URI:http://localhost:18089}
+          predicates:
+            - Path=/api/finance/**
+          filters:
+            - StripPrefix=0
         # 身份域（18080）：兜底
         - id: iam-service
           uri: ${IAM_SERVICE_URI:http://localhost:18080}
