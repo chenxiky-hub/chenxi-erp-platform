@@ -70,6 +70,13 @@ spring:
             - Path=/api/finance/**
           filters:
             - StripPrefix=0
+        # 审计域（18090）
+        - id: audit-service
+          uri: ${AUDIT_SERVICE_URI:http://localhost:18090}
+          predicates:
+            - Path=/api/audit/**
+          filters:
+            - StripPrefix=0
         # 身份域（18080）：兜底
         - id: iam-service
           uri: ${IAM_SERVICE_URI:http://localhost:18080}

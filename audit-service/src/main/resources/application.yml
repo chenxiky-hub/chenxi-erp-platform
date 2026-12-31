@@ -1,0 +1,25 @@
+# 审计域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+# 审计域：只读视图 + append-only 留痕 + 受控导出——审计方跨租户只读、一律不可写。
+server:
+  port: ${SERVER_PORT:18090}
+
+spring:
+  application:
+    name: audit-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+# 业务域只读数据源（拉各域公开的只读视图数据——禁止直读业务库的替代实现）
+audit:
+  domains:
+    inventory: ${INVENTORY_BASE_URL:http://localhost:18084}
+    planning: ${PLANNING_BASE_URL:http://localhost:18085}
+    order: ${ORDER_BASE_URL:http://localhost:18086}
+    fulfillment: ${FULFILLMENT_BASE_URL:http://localhost:18087}
+    logistics: ${LOGISTICS_BASE_URL:http://localhost:18088}
+    finance: ${FINANCE_BASE_URL:http://localhost:18089}
