@@ -1,0 +1,36 @@
+# AI 能力层公共配置。dev = H2；prod = MySQL chenxi_erp。
+# MCP 工具网关：Agent 是一等入口（方案：从第一天内建）。
+server:
+  port: ${SERVER_PORT:18091}
+
+spring:
+  application:
+    name: ai-gateway
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+# 审批域（写操作 HITL 强制人审——AGENT_ACTION 链已就绪）
+approval:
+  base-url: ${APPROVAL_BASE_URL:http://localhost:18083}
+
+# 业务域直连地址（工具实现调各域）
+domains:
+  inventory: http://localhost:18084
+  planning: http://localhost:18085
+  order: http://localhost:18086
+  fulfillment: http://localhost:18087
+  logistics: http://localhost:18088
+  finance: http://localhost:18089
+
+# 服务账号（调各域——与其他域同模式）
+service-account: ${AI_SERVICE_ACCOUNT:13800000000}
+service-password: ${AI_SERVICE_PASSWORD:123456}
+
+ai-gateway:
+  cost:
+    per-call: 0.01

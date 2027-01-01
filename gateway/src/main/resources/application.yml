@@ -70,6 +70,13 @@ spring:
             - Path=/api/finance/**
           filters:
             - StripPrefix=0
+        # AI 能力层（18091）
+        - id: ai-gateway
+          uri: ${AI_GATEWAY_URI:http://localhost:18091}
+          predicates:
+            - Path=/api/mcp/**
+          filters:
+            - StripPrefix=0
         # 审计域（18090）
         - id: audit-service
           uri: ${AUDIT_SERVICE_URI:http://localhost:18090}
@@ -94,7 +101,7 @@ gateway:
   # 白名单：登录、健康检查、内部演示接口（生产应收紧 /api/internal/**）
   # 审批回写端点：密钥在域内校验（X-Internal-Token），网关只放行路径
   # CSV 形式（@Value List 注入不稳——实测丢条目，见 2026-12-20 踩坑）
-  whitelist: /api/auth/**,/actuator/**,/api/internal/**,/api/po/*/approval-result,/api/planning/req/*/approval-result,/api/planning/req/*/converted,/api/logistics/shipment/from-shipped,/api/events/consume
+  whitelist: /api/auth/**,/actuator/**,/api/internal/**,/api/po/*/approval-result,/api/planning/req/*/approval-result,/api/planning/req/*/converted,/api/logistics/shipment/from-shipped,/api/events/consume,/api/mcp/tools/*/approval-result
   cors:
     allowed-origin: ${CORS_ORIGIN:http://localhost:5174}
   rate-limit:

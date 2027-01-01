@@ -24,6 +24,7 @@
     <module>logistics-service</module>
     <module>finance-service</module>
     <module>audit-service</module>
+    <module>ai-gateway</module>
     <module>gateway</module>
   </modules>
 
