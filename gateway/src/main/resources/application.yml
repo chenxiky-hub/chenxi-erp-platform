@@ -84,6 +84,13 @@ spring:
             - Path=/api/audit/**
           filters:
             - StripPrefix=0
+        # 逆向域（18092）
+        - id: reverse-service
+          uri: ${REVERSE_SERVICE_URI:http://localhost:18092}
+          predicates:
+            - Path=/api/reverse/**
+          filters:
+            - StripPrefix=0
         # 身份域（18080）：兜底
         - id: iam-service
           uri: ${IAM_SERVICE_URI:http://localhost:18080}

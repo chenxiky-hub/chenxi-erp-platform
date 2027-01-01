@@ -1,0 +1,23 @@
+# 逆向域公共配置。dev = H2；prod = MySQL chenxi_erp（独立 Flyway history）。
+# 逆向域：退货退款 / 换货 / 补发 / 索赔 → REVERSE 审批链 → 收货/退款/补发 → 关单。
+server:
+  port: ${SERVER_PORT:18092}
+
+spring:
+  application:
+    name: reverse-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+jwt:
+  secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
+  expire-seconds: 3600
+  issuer: ${JWT_ISSUER:iam-service}
+
+# 审批域（REVERSE 链提交）；iam（服务账号登录）
+approval:
+  base-url: ${APPROVAL_BASE_URL:http://localhost:18083}
+  service-account: ${APPROVAL_SERVICE_ACCOUNT:13800000000}
+  service-password: ${APPROVAL_SERVICE_PASSWORD:123456}
+iam:
+  base-url: ${IAM_BASE_URL:http://localhost:18080}
