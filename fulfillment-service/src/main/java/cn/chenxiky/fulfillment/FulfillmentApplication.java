@@ -3,6 +3,7 @@ package cn.chenxiky.fulfillment;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 履约域服务入口（第八个域服务，18087）。
@@ -13,6 +14,7 @@ import org.springframework.context.annotation.ComponentScan;
  */
 @SpringBootApplication
 @ComponentScan(basePackages = {"cn.chenxiky.fulfillment", "cn.chenxiky.common"})
+@EnableScheduling
 public class FulfillmentApplication {
 
     public static void main(String[] args) {

@@ -13,3 +13,11 @@ jwt:
   secret: ${JWT_SECRET:Y25fY2hlbnhpa3ktaWFtLWRlbW8tc2VjcmV0LWtleS0yNTYtYml0cy1sb25nLXBhZGRpbmc=}
   expire-seconds: 3600
   issuer: ${JWT_ISSUER:iam-service}
+
+# 跨域事件总线：订单已支付 → 履约域自动建出库单
+events:
+  dispatcher:
+    enabled: true
+  routes: "order.paid=http://localhost:18087/api/events/consume;order.created=;order.cancelled="
+internal:
+  token: cxky-internal-2026

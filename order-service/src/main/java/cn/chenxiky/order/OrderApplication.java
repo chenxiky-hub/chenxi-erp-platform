@@ -3,6 +3,7 @@ package cn.chenxiky.order;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 交易域服务入口（第七个域服务，18086）。
@@ -13,6 +14,7 @@ import org.springframework.context.annotation.ComponentScan;
  */
 @SpringBootApplication
 @ComponentScan(basePackages = {"cn.chenxiky.order", "cn.chenxiky.common"})
+@EnableScheduling
 public class OrderApplication {
 
     public static void main(String[] args) {

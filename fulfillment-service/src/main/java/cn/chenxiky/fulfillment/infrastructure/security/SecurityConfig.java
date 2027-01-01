@@ -31,6 +31,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // /error 放行：controller 内异常 forward /error 时不被安全链拦成 401 假象
                         .requestMatchers("/error").permitAll()
+                        // 事件总线消费端点：内部密钥在基类校验
+                        .requestMatchers("/api/events/consume").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> {

@@ -3,6 +3,7 @@ package cn.chenxiky.planning;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 计划域服务入口（第六个域服务，18085）。
@@ -14,6 +15,7 @@ import org.springframework.context.annotation.ComponentScan;
  */
 @SpringBootApplication
 @ComponentScan(basePackages = {"cn.chenxiky.planning", "cn.chenxiky.common"})
+@EnableScheduling
 public class PlanningApplication {
 
     public static void main(String[] args) {

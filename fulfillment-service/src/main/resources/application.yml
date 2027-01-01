@@ -17,3 +17,11 @@ jwt:
 # 库存域（占用/释放/出库接口）
 inventory:
   base-url: ${INVENTORY_BASE_URL:http://localhost:18084}
+
+# 跨域事件总线：已出库 → 物流域接单
+events:
+  dispatcher:
+    enabled: true
+  routes: "fulfillment.shipped=http://localhost:18088/api/events/consume;fulfillment.allocation-failed="
+internal:
+  token: cxky-internal-2026

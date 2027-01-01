@@ -31,6 +31,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // /error 放行（controller 异常 forward 不被拦成 401 假象——product 域踩过）
                         .requestMatchers("/error").permitAll()
+                        // 事件总线消费端点：内部密钥在基类校验
+                        .requestMatchers("/api/events/consume").permitAll()
                         // 审批回写端点：服务间内部调用（密钥在 controller 校验）
                         .requestMatchers("/api/po/*/approval-result").permitAll()
                         .anyRequest().authenticated())

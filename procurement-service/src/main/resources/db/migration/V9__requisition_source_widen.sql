@@ -1,0 +1,1 @@
+ALTER TABLE sc_cxky_requisition MODIFY COLUMN source VARCHAR(64);
